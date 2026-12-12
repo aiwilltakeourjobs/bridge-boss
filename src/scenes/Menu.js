@@ -33,8 +33,7 @@ export class MenuScene extends Phaser.Scene {
     for (let x = 0; x < W; x += step) g.lineBetween(x, 0, x, H);
     for (let y = 0; y < H; y += step) g.lineBetween(0, y, W, y);
     const tg = this.add.graphics();
-    const by = H * 0.78, n = Math.ceil(W / (step * 2)) + 1;
-    tg.setPosition(0, by);
+    const n = Math.ceil(W / (step * 2)) + 1;
     tg.setScale(step / 64);
     for (let i = 0; i < n; i++) {
       const x0 = i * 2;
@@ -55,6 +54,11 @@ export class MenuScene extends Phaser.Scene {
     const levels = button(this, 0, 0, 'Levels', () => this.scene.start('Levels'), { color: 'blue', width: w * 0.8, icon: 'i_menuGrid' });
     const stack = vstack(this, [title, sub, 10, stars, play, levels], { gap: 18 });
     stack.setPosition(W / 2, H * 0.42);
+    // the truss sits under the buttons (its top chord is one grid step above
+    // its deck), never through them
+    const bottom = stack.y + stack.height / 2;
+    tg.setPosition(0, Math.max(H * 0.78, bottom + step + 20));
+    if (tg.y > H - 8) tg.setVisible(false);
     const B = layout.btn;
     soundButton(this, W - 8 - B / 2, 8 + B / 2, B, () => this.toast());
     iconButton(this, W - 16 - B * 1.5, 8 + B / 2, 'i_question', () => this.settings(), { size: B });

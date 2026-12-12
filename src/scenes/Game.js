@@ -83,11 +83,14 @@ export class GameScene extends Phaser.Scene {
 
   computeBounds() {
     const L = this.level, a = L.area;
+    // portrait: fit the building area only (vehicles drive in from the edge), so the grid is
+    // as big as the phone allows; landscape has the room to show the first vehicle waiting
+    const tall = layout.portrait;
     this.bounds = {
-      x0: Math.min(a.x0 - 1, L.start - 4.2),
-      x1: Math.max(a.x1 + 1, L.finish + 0.5),
-      y0: L.water - 1.2,
-      y1: a.y1 + 1.2,
+      x0: tall ? a.x0 - 0.6 : Math.min(a.x0 - 1, L.start - 4.2),
+      x1: tall ? a.x1 + 0.6 : Math.max(a.x1 + 1, L.finish + 0.5),
+      y0: L.water - 0.7,
+      y1: a.y1 + 0.5,
       waterY: L.water,
     };
   }
@@ -114,6 +117,7 @@ export class GameScene extends Phaser.Scene {
 
   relayout() {
     updateLayout(this);
+    this.computeBounds();
     this.cameras.main.setSize(layout.W, layout.H);
     this.applyCamera();
     this.dragLabel.setFontSize(font(22, 15));
@@ -596,7 +600,10 @@ export class GameScene extends Phaser.Scene {
     const m = this.model;
     for (const mem of m.members) {
       const id = memberId(mem);
-      const s = this.preview.get(id) || 0;
+      // the preview only colours members working hard under their own weight (> 25%), so a
+      // sound bridge stays calm blue-white and a weak spot stands out
+      const raw = this.preview.get(id) || 0;
+      const s = raw > 1 ? 1 : Math.max(0, (raw - 0.25) / 0.75);
       drawMember(g, mem.m, mem.x1, mem.y1, mem.x2, mem.y2, 'blue', s);
       if (this.broken.has(id)) {
         // broke in the last test: a red cross at the middle

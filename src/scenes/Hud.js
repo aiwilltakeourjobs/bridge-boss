@@ -248,6 +248,7 @@ export class HudScene extends Phaser.Scene {
     if (!g?.model || !this.meter) return;
     this.meter.update(g.model.cost());
     const build = g.mode === 'build';
+    if (!build || g.model.members.length) this.hideTip();
     this.buildTools.setVisible(build);
     this.testTools.setVisible(!build);
     for (const c of this.cells || []) c.sync();
