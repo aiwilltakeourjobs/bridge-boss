@@ -77,6 +77,7 @@ export function defineLevel(n, o) {
       return { budget, stars: [three, Math.min(two, budget)], refCost: bridgeCost(o.ref) };
     })(),
     ref: o.ref || '',
+    design: o.design || '', // the hand-made bridge the 3-star reference was pruned from
     hint: o.hint || o.ref || '',
     intro: o.intro || null,
   };

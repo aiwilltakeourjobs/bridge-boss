@@ -1,106 +1,130 @@
-// Hud: the top bar (pause, level name, budget meter, sound) and the bottom toolbar
-// (materials, Erase, Undo, Redo, Hint, Go / Stop). Built from `layout`, rebuilt on
-// 'relayout'. Talks to the Game scene through its "Hud API" methods.
-import Phaser from 'phaser';
-import { layout, updateLayout, tap, font } from '../layout.js';
+// Hud: the top bar (pause, the level's title block, the budget ruler, sound) and the bottom
+// toolbar (materials, Erase, Undo, Redo, Hint, Go / Edit, Fast). Built from `layout`, rebuilt
+// on resize. Talks to the Game through its "Hud API" methods.
+import { Container, Graphics, Rectangle } from 'pixi.js';
+import { layout, tap, font } from '../layout.js';
+import { app, openOverlay } from '../app.js';
 import { LEVELS, PLACES } from '../levels/levels.js';
 import { MATERIALS, BALLOON } from '../sim/materials.js';
-import { text, iconButton, soundButton } from '../ui.js';
+import { drawMember } from '../render/draw.js';
+import { text, iconButton, soundButton, button, pressable, chamferPts, fitWidth, panel } from '../ui.js';
+import { icon, star } from '../icons.js';
+import { tween, killTweensOf, ease } from '../tween.js';
 import { getSave, seen, markSeen } from '../save.js';
-import { sfx } from '../sound.js';
-import { FONT } from '../config.js';
+import { PAPER_DEEP, INK, INK_DIM, CYAN, AMBER, RED, PAPER } from '../config.js';
 
-const BAR = 0x0b2545;
-
-export class HudScene extends Phaser.Scene {
-  constructor() {
-    super('Hud');
-  }
-
-  init(data) {
-    this.n = data.level;
-    this.level = LEVELS[this.n - 1];
-  }
-
-  create() {
-    this.gameScene = this.scene.get('Game');
+export class Hud {
+  constructor(game) {
+    this.g = game;
+    this.n = game.n;
+    this.level = game.level;
+    this.root = new Container();
+    app.layers.hud.addChild(this.root);
     this.build();
-    const onRelayout = () => { updateLayout(this); this.build(); };
-    this.game.events.on('relayout', onRelayout);
-    this.events.once('shutdown', () => this.game.events.off('relayout', onRelayout));
+  }
+
+  destroy() {
+    this.root.destroy({ children: true });
   }
 
   build() {
-    this.children.removeAll(true);
-    this.tweens.killAll();
+    for (const c of this.root.removeChildren()) { killTweensOf(c); c.destroy({ children: true }); }
     this.cells = [];
     this.actions = {};
     this.goPulse = null;
-    updateLayout(this);
     const { W, H, portrait } = layout;
     const u = layout.ui, B = layout.btn;
-    const g = this.gameScene;
+    const g = this.g;
+    const R = this.root;
 
-    // ---------------- top bar
-    const top = this.add.rectangle(0, 0, W, layout.top, BAR, 0.88).setOrigin(0).setInteractive();
-    void top;
+    // ---------------- top bar: a strip of the sheet's title block
+    const top = new Graphics();
+    top.rect(0, 0, W, layout.top).fill({ color: PAPER_DEEP, alpha: 0.94 });
+    top.moveTo(0, layout.top - 1).lineTo(W, layout.top - 1).stroke({ width: 2.5, color: INK, alpha: 0.9 });
+    top.moveTo(0, layout.top - 7).lineTo(W, layout.top - 7).stroke({ width: 1, color: INK, alpha: 0.35 });
+    top.eventMode = 'static';
+    top.hitArea = new Rectangle(0, 0, W, layout.top);
+    top.on('pointerdown', (e) => e.stopPropagation());
+    R.addChild(top);
     const row1 = 8 + B / 2;
-    this.pauseBtn = iconButton(this, 8 + B / 2, row1, 'i_pause', () => this.openPause(), { size: B });
-    this.soundBtn = soundButton(this, W - 8 - B / 2, row1, B, () => this.toast('The site has muted the sound'));
+    const pause = iconButton('pause', () => this.openPause());
+    pause.position.set(8 + B / 2, row1);
+    this.soundBtn = soundButton(() => this.toast('The site has muted the sound'));
+    this.soundBtn.position.set(W - 8 - B / 2, row1);
+    R.addChild(pause, this.soundBtn);
     const place = PLACES[this.level.place];
-    const titleX = portrait ? W / 2 : 16 + B + 12;
-    this.title = text(this, titleX, row1 - 11 * u, `Level ${this.n}  ${this.level.name}`, font(26 * u, 16), '#ffffff', { fontStyle: '700' })
-      .setOrigin(portrait ? 0.5 : 0, 0.5);
-    this.sub = text(this, titleX, row1 + 15 * u, place, font(18 * u, 13), '#9cc4ef').setOrigin(portrait ? 0.5 : 0, 0.5);
+    const titleX = portrait ? W / 2 : 16 + B + 14;
+    const anchor = portrait ? [0.5, 0.5] : [0, 0.5];
+    this.title = text(`LEVEL ${String(this.n).padStart(2, '0')}  ${this.level.name.toUpperCase()}`, font(Math.round(26 * u), 16), INK, { anchor, spacing: 2 });
+    this.title.position.set(titleX, row1 - 11 * u);
+    this.sub = text(`${place.toUpperCase()}  /  SHEET ${this.n} OF ${LEVELS.length}`, font(Math.round(16 * u), 11), INK_DIM, { anchor, spacing: 3 });
+    this.sub.position.set(titleX, row1 + 16 * u);
     const maxTitle = portrait ? W - 2 * (B + 24) : W * 0.3;
-    for (const t of [this.title, this.sub]) if (t.width > maxTitle) t.setScale(maxTitle / t.width);
+    fitWidth(this.title, maxTitle);
+    fitWidth(this.sub, maxTitle);
+    R.addChild(this.title, this.sub);
 
-    // budget meter: right side of the bar in landscape, its own row in portrait
-    const mw = portrait ? W - 40 : Math.min(520 * u, W - (titleX + Math.max(this.title.displayWidth, 200 * u) + 40) - B - 30);
-    const mx = portrait ? 20 : W - 16 - B - 16 - mw;
-    const my = portrait ? B + 16 + 30 * u : row1 + 6 * u;
-    this.meter = this.makeMeter(mx, my, mw, Math.round(18 * u));
+    // budget ruler: right side of the bar in landscape, its own row in portrait
+    const mw = portrait ? W - 48 : Math.min(520 * u, W - (titleX + Math.max(this.title.width, 200 * u) + 40) - B - 30);
+    const mx = portrait ? 24 : W - 16 - B - 18 - mw;
+    const my = portrait ? B + 16 + 30 * u : row1 + 2 * u;
+    this.meter = this.makeMeter(mx, my, mw, Math.round(14 * u));
+    R.addChild(this.meter);
 
     // ---------------- bottom toolbar
     const bh = layout.bottom;
     const by = H - bh;
-    this.add.rectangle(0, by, W, bh, BAR, 0.92).setOrigin(0).setInteractive();
-    this.buildTools = this.add.container(0, 0);
-    this.testTools = this.add.container(0, 0);
+    const bar = new Graphics();
+    bar.rect(0, by, W, bh).fill({ color: PAPER_DEEP, alpha: 0.95 });
+    bar.moveTo(0, by + 1).lineTo(W, by + 1).stroke({ width: 2.5, color: INK, alpha: 0.9 });
+    bar.moveTo(0, by + 7).lineTo(W, by + 7).stroke({ width: 1, color: INK, alpha: 0.35 });
+    bar.eventMode = 'static';
+    bar.hitArea = new Rectangle(0, by, W, bh);
+    bar.on('pointerdown', (e) => e.stopPropagation());
+    R.addChild(bar);
+    this.buildTools = new Container();
+    this.testTools = new Container();
+    R.addChild(this.buildTools, this.testTools);
 
     const cellH = B + 34 * u;
     const tools = [...this.level.materials, 'erase'];
-    // actions: Undo, Redo, Hint, Go
     const goW = Math.max(tap(170 * u), 150);
     const small = Math.round(Math.max(tap(74 * u), B + 14));
-    const actions = [['undo', 'Undo', 'i_return'], ['redo', 'Redo', 'i_return'], ['hint', 'Hint', 'i_hint']];
+    const actions = [['undo', 'Undo', 'undo'], ['redo', 'Redo', 'redo'], ['hint', 'Hint', 'hint']];
     if (portrait) {
       // row 1: tools across the width; row 2: actions + Go
       const tw = Math.min(tap(118 * u), (W - 16) / tools.length);
-      tools.forEach((t, i) => this.toolCell(t, 8 + tw * (i + 0.5) + (W - 16 - tw * tools.length) / 2, by + 6 + cellH / 2, tw - 6, cellH));
-      const y2 = by + 12 + cellH * 1.5;
-      actions.forEach(([k, l, ic], i) => this.actionCell(k, l, ic, 8 + small * (i + 0.5), y2, small - 6, cellH));
-      this.goCell(W - 8 - goW / 2, y2, goW, cellH - 6);
+      tools.forEach((t, i) => this.toolCell(t, 8 + tw * (i + 0.5) + (W - 16 - tw * tools.length) / 2, by + 8 + cellH / 2, tw - 6, cellH));
+      const y2 = by + 14 + cellH * 1.5;
+      actions.forEach(([k, l, ic], i) => this.actionCell(k, l, ic, 8 + small * (i + 0.5), y2, small - 6, cellH - 6));
+      this.goCell(W - 8 - goW / 2, y2, goW, cellH - 10);
     } else {
       const right = goW + 3 * small + 24;
       const tw = Math.min(tap(118 * u), (W - right - 24) / tools.length);
-      tools.forEach((t, i) => this.toolCell(t, 12 + tw * (i + 0.5), by + bh / 2, tw - 6, cellH));
-      actions.forEach(([k, l, ic], i) => this.actionCell(k, l, ic, W - right + small * (i + 0.5), by + bh / 2, small - 6, cellH));
-      this.goCell(W - 12 - goW / 2, by + bh / 2, goW, cellH - 10);
+      tools.forEach((t, i) => this.toolCell(t, 12 + tw * (i + 0.5), by + 4 + bh / 2, tw - 6, cellH));
+      actions.forEach(([k, l, ic], i) => this.actionCell(k, l, ic, W - right + small * (i + 0.5), by + 4 + bh / 2, small - 6, cellH - 6));
+      this.goCell(W - 12 - goW / 2, by + 4 + bh / 2, goW, cellH - 12);
     }
 
-    // test mode: Stop & edit on the left, speed / replay info in the middle
+    // test mode: Edit on the left, the run readout in the middle, Fast on the right
+    // portrait has two rows: the run readout on top, the buttons under it
+    const yb = portrait ? by + bh * 0.66 : by + 4 + bh / 2;
     const stopW = Math.max(tap(220 * u), 200);
-    const stop = this.bigButton(12 + stopW / 2, by + bh / 2, stopW, cellH - 10, 'Edit bridge', 'i_stop', 0x3d74b3, () => g.stop());
-    this.testTools.add(stop);
-    this.runLabel = text(this, W / 2 + stopW / 2, by + bh / 2, '', font(22 * u, 15), '#dbe9ff').setOrigin(0.5);
-    this.testTools.add(this.runLabel);
+    const stop = button('Edit bridge', () => g.stop(), { w: stopW, h: cellH - 12, iconName: 'edit' });
+    stop.position.set(12 + stopW / 2, yb);
+    const fastW = Math.max(tap(170 * u), 150);
+    this.fastBtn = button('Fast', () => { g.fast = !g.fast; this.refresh(); }, { w: fastW, h: cellH - 12, iconName: 'fast' });
+    this.fastBtn.position.set(W - 12 - fastW / 2, yb);
+    this.runLabel = text('', font(Math.round(20 * u), 13), INK_DIM, { spacing: 3 });
+    this.runLabel.position.set(portrait ? W / 2 : (12 + stopW + W - 12 - fastW) / 2, portrait ? by + bh * 0.22 : yb);
+    this.testTools.addChild(stop, this.fastBtn, this.runLabel);
 
     // toast + tip line (just under the top bar)
-    this.toastText = text(this, W / 2, layout.top + 34 * u, '', font(22 * u, 15), '#ffffff', { fontStyle: '700', backgroundColor: '#0b2545', padding: { x: 14, y: 8 }, wordWrap: { width: W - 40 } })
-      .setAlpha(0).setDepth(10);
-    this.tipText = text(this, W / 2, layout.top + 34 * u, '', font(22 * u, 15), '#0b2545', { fontStyle: '700', backgroundColor: '#ffd23f', padding: { x: 14, y: 8 }, wordWrap: { width: W - 40 } })
-      .setAlpha(0).setDepth(9);
+    this.toastC = new Container();
+    this.tipC = new Container();
+    this.toastC.alpha = 0;
+    this.tipC.alpha = 0;
+    R.addChild(this.tipC, this.toastC);
     this.refresh();
     this.showTip();
   }
@@ -109,199 +133,198 @@ export class HudScene extends Phaser.Scene {
 
   makeMeter(x, y, w, h) {
     const L = this.level;
-    const c = this.add.container(0, 0);
-    const g = this.add.graphics();
-    const label = text(this, x, y - h / 2 - 4, '', font(19 * layout.ui, 13.5), '#ffffff', { fontStyle: '700' }).setOrigin(0, 1);
-    const right = text(this, x + w, y - h / 2 - 4, `Budget $${L.budget}`, font(17 * layout.ui, 13), '#9cc4ef').setOrigin(1, 1);
-    c.add([g, label, right]);
-    // star marks on the bar
-    const marks = [[L.stars[0], 3], [L.stars[1], 2]];
-    const fx = (v) => x + (w * Math.min(v, L.budget * 1.15)) / (L.budget * 1.15);
-    const sz = Math.round(h * 1.25);
-    for (const [v, n] of marks) {
-      const mx = fx(v);
+    const c = new Container();
+    const g = new Graphics();
+    const fs = font(Math.round(17 * layout.ui), 12);
+    const label = text('', fs, INK, { anchor: [0, 1], spacing: 2 });
+    label.position.set(x, y - h / 2 - 5);
+    const right = text(`BUDGET $${L.budget}`, fs, INK_DIM, { anchor: [1, 1], spacing: 2 });
+    right.position.set(x + w, y - h / 2 - 5);
+    c.addChild(g, label, right);
+    const span = L.budget * 1.15;
+    const fx = (v) => x + (w * Math.min(v, span)) / span;
+    // star marks under the ruler
+    const sz = Math.round(h * 1.05);
+    for (const [v, n] of [[L.stars[0], 3], [L.stars[1], 2]]) {
       for (let i = 0; i < n; i++) {
-        const st = this.add.image(mx - ((n - 1) * sz * 0.55) / 2 + i * sz * 0.55, y + h / 2 + sz * 0.55, 'star').setDisplaySize(sz * 0.8, sz * 0.8);
-        c.add(st);
+        const s = star(sz, true, AMBER);
+        s.position.set(fx(v) - ((n - 1) * sz * 0.8) / 2 + i * sz * 0.8, y + h / 2 + sz * 0.7);
+        c.addChild(s);
       }
     }
     c.update = (cost) => {
       g.clear();
-      g.fillStyle(0x000000, 0.35);
-      g.fillRoundedRect(x, y - h / 2, w, h, h / 2);
-      const col = cost <= L.stars[0] ? 0x3ddc97 : cost <= L.stars[1] ? 0xffd23f : cost <= L.budget ? 0xff9f43 : 0xff3b30;
-      const fw = Math.max(cost > 0 ? h : 0, fx(cost) - x);
-      if (fw > 0) { g.fillStyle(col, 1); g.fillRoundedRect(x, y - h / 2, Math.min(w, fw), h, h / 2); }
-      g.lineStyle(3, 0xffffff, 0.9);
-      for (const [v] of marks) g.lineBetween(fx(v), y - h / 2 - 2, fx(v), y + h / 2 + 2);
-      g.lineStyle(4, 0xff3b30, 1);
-      g.lineBetween(fx(L.budget), y - h / 2 - 4, fx(L.budget), y + h / 2 + 4);
-      label.setText(cost > L.budget ? `$${cost}  over budget!` : `Spent $${cost}`);
-      label.setColor(cost > L.budget ? '#ff8a80' : '#ffffff');
+      // the ruler: a slot with tick marks every tenth of the budget
+      g.rect(x, y - h / 2, w, h).fill({ color: PAPER, alpha: 0.8 }).stroke({ width: 1.5, color: INK_DIM });
+      const col = cost <= L.stars[0] ? CYAN : cost <= L.stars[1] ? AMBER : cost <= L.budget ? 0xffa060 : RED;
+      const fw = Math.min(w, fx(cost) - x);
+      if (fw > 0) g.rect(x, y - h / 2, fw, h).fill({ color: col, alpha: 0.9 });
+      for (let i = 1; i < 12; i++) {
+        const tx = fx((L.budget * i) / 10);
+        if (tx >= x + w) break;
+        g.moveTo(tx, y + h / 2).lineTo(tx, y + h / 2 - (i % 5 ? h * 0.35 : h * 0.7));
+      }
+      g.stroke({ width: 1.2, color: PAPER_DEEP, alpha: 0.7 });
+      for (const v of [L.stars[0], L.stars[1]]) g.moveTo(fx(v), y - h / 2 - 3).lineTo(fx(v), y + h / 2 + 3);
+      g.stroke({ width: 2.5, color: INK });
+      g.moveTo(fx(L.budget), y - h / 2 - 6).lineTo(fx(L.budget), y + h / 2 + 6).stroke({ width: 4, color: RED });
+      label.text = cost > L.budget ? `$${cost}  OVER BUDGET` : `SPENT $${cost}`;
+      label.style.fill = cost > L.budget ? RED : INK;
     };
     return c;
   }
 
-  /** A selectable material / tool cell: swatch, name and price. */
+  /** A selectable material / tool cell: a drawn sample, the name and the price. */
   toolCell(key, x, y, w, h) {
     const u = layout.ui;
     const M = MATERIALS[key];
-    const c = this.add.container(x, y);
-    const bg = this.add.graphics();
+    const c = new Container();
+    c.position.set(x, y);
+    const bg = new Graphics();
+    c.addChild(bg);
     const name = key === 'erase' ? 'Erase' : key === 'balloon' ? 'Balloon' : M.name;
     const price = key === 'erase' ? '' : key === 'balloon' ? `$${BALLOON.cost}` : `$${M.cost}/m`;
-    const iconKey = key === 'erase' ? 'i_erase' : key === 'balloon' ? 'i_balloon' : `mat_${key}`;
-    const icon = this.add.image(0, -h * 0.17, iconKey);
-    const ih = h * 0.36;
-    icon.setDisplaySize(key === 'erase' || key === 'balloon' ? ih : Math.min(w * 0.78, ih * 2), ih);
-    if (key === 'balloon') icon.setTint(0xff5d7a);
-    const t1 = text(this, 0, h * 0.14, name, font(17 * u, 12.5), '#ffffff', { fontStyle: '700' });
-    const t2 = text(this, 0, h * 0.34, price, font(14 * u, 11), '#9cc4ef');
-    for (const t of [t1, t2]) if (t.width > w - 6) t.setScale((w - 6) / t.width);
-    c.add([bg, icon, t1, t2]);
-    const hit = this.add.rectangle(0, 0, w, h, 0, 0).setInteractive({ useHandCursor: true });
-    c.add(hit);
-    hit.on('pointerup', () => {
-      sfx(this, 'click', { volume: 0.5 });
-      this.gameScene.setTool(key);
-    });
+    let sample;
+    if (key === 'erase' || key === 'balloon') {
+      sample = icon(key, h * 0.34, key === 'balloon' ? 0xffa3b8 : INK);
+    } else {
+      // a short member drawn exactly as on the sheet, scaled into the cell
+      sample = new Graphics();
+      drawMember(sample, key, -0.8, 0, 0.8, 0, 0, { glow: false });
+      sample.scale.set(Math.min((w * 0.7) / 102, (h * 0.3) / 30));
+    }
+    sample.position.set(0, -h * 0.17);
+    const t1 = text(name.toUpperCase(), font(Math.round(15 * u), 11.5), INK, { spacing: 1 });
+    t1.position.set(0, h * 0.14);
+    const t2 = text(price, font(Math.round(13 * u), 10.5), INK_DIM, { spacing: 1 });
+    t2.position.set(0, h * 0.34);
+    fitWidth(t1, w - 8);
+    fitWidth(t2, w - 8);
+    c.addChild(sample, t1, t2);
+    pressable(c, w, h, () => this.g.setTool(key));
     c.sync = () => {
-      const on = this.gameScene.tool === key;
+      const on = this.g.tool === key;
       bg.clear();
-      bg.fillStyle(on ? 0x2a6bb0 : 0x16365e, 1);
-      bg.fillRoundedRect(-w / 2, -h / 2, w, h, 12);
-      if (on) { bg.lineStyle(4, 0xffd23f, 1); bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 12); }
+      bg.poly(chamferPts(w, h, 10), true).fill({ color: on ? CYAN : PAPER, alpha: on ? 0.16 : 0.5 }).stroke({ width: on ? 3 : 1.5, color: on ? CYAN : INK_DIM });
+      t1.style.fill = on ? CYAN : INK;
     };
-    this.buildTools.add(c);
-    (this.cells ||= []).push(c);
+    this.buildTools.addChild(c);
+    this.cells.push(c);
   }
 
-  actionCell(key, label, icon, x, y, w, h) {
+  actionCell(key, label, iconName, x, y, w, h) {
     const u = layout.ui;
-    const c = this.add.container(x, y);
-    const bg = this.add.graphics();
-    bg.fillStyle(0x16365e, 1);
-    bg.fillRoundedRect(-w / 2, -h / 2, w, h, 12);
-    const ic = this.add.image(0, -h * 0.12, icon).setDisplaySize(h * 0.42, h * 0.42);
-    if (key === 'redo') ic.setFlipX(true);
-    const t = text(this, 0, h * 0.3, label, font(16 * u, 12.5), '#ffffff', { fontStyle: '700' });
-    if (t.width > w - 6) t.setScale((w - 6) / t.width);
-    c.add([bg, ic, t]);
-    const hit = this.add.rectangle(0, 0, w, h, 0, 0).setInteractive({ useHandCursor: true });
-    c.add(hit);
-    hit.on('pointerdown', () => c.enabled && c.setScale(0.94));
-    hit.on('pointerout', () => c.setScale(1));
-    hit.on('pointerup', () => {
-      c.setScale(1);
-      if (!c.enabled) return;
-      sfx(this, 'click', { volume: 0.5 });
-      const g = this.gameScene;
-      if (key === 'undo') g.undo();
-      else if (key === 'redo') g.redo();
+    const c = new Container();
+    c.position.set(x, y);
+    const bg = new Graphics();
+    bg.poly(chamferPts(w, h, 10), true).fill({ color: PAPER, alpha: 0.5 }).stroke({ width: 1.5, color: INK_DIM });
+    const ic = icon(iconName, h * 0.36, INK);
+    ic.position.set(0, -h * 0.12);
+    const t = text(label.toUpperCase(), font(Math.round(14 * u), 11.5), INK, { spacing: 1 });
+    t.position.set(0, h * 0.3);
+    fitWidth(t, w - 6);
+    c.addChild(bg, ic, t);
+    pressable(c, w, h, () => {
+      if (key === 'undo') this.g.undo();
+      else if (key === 'redo') this.g.redo();
       else if (key === 'hint') this.openHint();
     });
-    c.enabled = true;
-    c.setEnabled = (v) => { c.enabled = v; c.setAlpha(v ? 1 : 0.4); };
-    this.buildTools.add(c);
-    (this.actions ||= {})[key] = c;
+    this.buildTools.addChild(c);
+    this.actions[key] = c;
   }
 
   goCell(x, y, w, h) {
-    const go = this.bigButton(x, y, w, h, 'Go!', 'i_go', 0x23a26d, () => this.gameScene.go());
-    this.buildTools.add(go);
+    const go = button('Go!', () => this.g.go(), { w, h, kind: 'primary', iconName: 'go', size: 32 });
+    go.position.set(x, y);
+    this.buildTools.addChild(go);
     this.goBtn = go;
-  }
-
-  bigButton(x, y, w, h, label, icon, color, onClick) {
-    const u = layout.ui;
-    const c = this.add.container(x, y);
-    const bg = this.add.graphics();
-    bg.fillStyle(0x000000, 0.25);
-    bg.fillRoundedRect(-w / 2, -h / 2 + 5, w, h, 16);
-    bg.fillStyle(color, 1);
-    bg.fillRoundedRect(-w / 2, -h / 2, w, h, 16);
-    const t = text(this, 16 * u, -2, label, font(32 * u, 18), '#ffffff', { fontStyle: '700' });
-    const ic = this.add.image(t.x - t.width / 2 - 22 * u, -2, icon).setDisplaySize(30 * u, 30 * u);
-    c.add([bg, t, ic]);
-    const hit = this.add.rectangle(0, 0, w, h, 0, 0).setInteractive({ useHandCursor: true });
-    c.add(hit);
-    hit.on('pointerdown', () => c.setScale(0.95));
-    hit.on('pointerout', () => c.setScale(1));
-    hit.on('pointerup', () => { c.setScale(1); sfx(this, 'click', { volume: 0.5 }); onClick(); });
-    c.setSize(w, h);
-    return c;
   }
 
   // ---------------------------------------------------------------- state
 
   /** Called by Game after any change (tool, bridge, mode). */
   refresh() {
-    const g = this.gameScene;
-    if (!g?.model || !this.meter) return;
+    const g = this.g;
+    if (!this.meter) return;
     this.meter.update(g.model.cost());
     const build = g.mode === 'build';
-    this.buildTools.setVisible(build);
-    this.testTools.setVisible(!build);
-    for (const c of this.cells || []) c.sync();
-    if (this.actions) {
-      this.actions.undo.setEnabled(g.model.canUndo());
-      this.actions.redo.setEnabled(g.model.canRedo());
-      this.actions.hint.setEnabled(!getSave().hints[this.n]);
-    }
-    if (this.goPulse) { this.goPulse.stop(); this.goPulse = null; this.goBtn.setScale(1); }
+    if (!build || g.model.members.length) this.hideTip();
+    this.buildTools.visible = build;
+    this.testTools.visible = !build;
+    for (const c of this.cells) c.sync();
+    this.actions.undo.setEnabled(g.model.canUndo());
+    this.actions.redo.setEnabled(g.model.canRedo());
+    this.actions.hint.setEnabled(!getSave().hints[this.n]);
+    if (this.goPulse) { this.goPulse.stop(); this.goPulse = null; this.goBtn.scale.set(1); }
     // Go pulses when a bridge reaches across and nothing has been tested yet
     if (build && g.model.members.length && this.n <= 3 && !g.testedOnce) {
-      this.goPulse = this.tweens.add({ targets: this.goBtn, scale: 1.07, duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      this.goPulse = tween(this.goBtn, { 'scale.x': 1.07, 'scale.y': 1.07 }, { duration: 520, yoyo: true, repeat: -1, ease: ease.sine });
     }
-    if (!build) this.runLabel.setText(g.replaying ? 'Replay (slow motion)' : '');
+    if (!build) {
+      this.fastBtn.setLabel(g.fast ? 'Fast x2' : 'Fast');
+      this.fastBtn.setKind(g.fast ? 'primary' : 'ghost');
+    }
     this.soundBtn?.sync();
   }
 
+  /** Per frame: the run readout. */
+  update() {
+    const g = this.g;
+    if (g.mode !== 'test' || !g.W) return;
+    const t = g.W.time.toFixed(1).padStart(4, '0');
+    const s = g.speed < 1 ? '  SLOW-MO' : g.speed > 1 ? '  x2' : '';
+    const txt = `${g.replaying ? 'REPLAY' : 'LOAD TEST'}  T+${t} S${s}`;
+    if (this.runLabel.text !== txt) this.runLabel.text = txt;
+  }
+
+  /** A strip under the top bar with a message: the level tip (amber) or a toast (ink). */
+  strip(c, msg, fill, ink) {
+    for (const ch of c.removeChildren()) ch.destroy();
+    const { W } = layout;
+    const t = text(msg, font(Math.round(20 * layout.ui), 14), ink, { wrap: Math.min(W - 60, 900), spacing: 1 });
+    c.addChild(panel(t.width + 36, t.height + 20, { fill, alpha: 0.96, stroke: ink === PAPER_DEEP ? fill : INK, c: 10, inner: false }), t);
+    c.position.set(W / 2, layout.top + 18 + (t.height + 20) / 2);
+  }
+
   showTip() {
-    const g = this.gameScene;
     const tip = this.level.tip;
-    if (!tip || g.model.members.length) return;
+    if (!tip || this.g.model.members.length) return;
     const prefix = layout.touch ? 'Tap' : 'Click';
-    this.tipText.setText(tip.replace(/^(Tap|Click)/, prefix).replace(/\bDrag\b/, 'Drag')).setAlpha(1);
+    this.strip(this.tipC, tip.replace(/^(Tap|Click)/, prefix).replace(/[‘’]/g, "'"), AMBER, PAPER_DEEP);
+    this.tipC.alpha = 1;
   }
 
   hideTip() {
-    if (this.tipText?.alpha) this.tweens.add({ targets: this.tipText, alpha: 0, duration: 250 });
+    if (this.tipC?.alpha) tween(this.tipC, { alpha: 0 }, { duration: 250 });
   }
 
   toast(msg) {
-    const t = this.toastText;
-    if (!t) return;
-    this.tweens.killTweensOf(t);
-    this.tipText.setAlpha(0);
-    t.setText(msg).setAlpha(1);
-    this.tweens.add({ targets: t, alpha: 0, delay: 1800, duration: 400 });
+    const c = this.toastC;
+    if (!c) return;
+    killTweensOf(c);
+    this.tipC.alpha = 0;
+    this.strip(c, msg, PAPER_DEEP, INK);
+    c.alpha = 1;
+    tween(c, { alpha: 0 }, { delay: 1800, duration: 400 });
   }
 
   // ---------------------------------------------------------------- overlays
 
   openPause() {
-    this.scene.launch('Overlay', { kind: 'pause', level: this.n });
+    if (!app.overlay) openOverlay('pause', { level: this.n });
   }
 
   openHint() {
-    if (getSave().hints[this.n]) return;
-    this.scene.launch('Overlay', { kind: 'hint', level: this.n });
-  }
-
-  showResult(r) {
-    this.gameScene.testedOnce = true;
-    this.scene.launch('Overlay', { kind: 'result', level: this.n, ...r });
+    if (getSave().hints[this.n] || app.overlay) return;
+    openOverlay('hint', { level: this.n });
   }
 
   /** The level's intro card (a new material), once per save. */
   showIntro() {
     const intro = this.level.intro;
-    if (!intro || seen(`intro:${intro.key}`)) return;
+    if (!intro || seen(`intro:${intro.key}`) || app.overlay) return;
     markSeen(`intro:${intro.key}`);
-    this.gameScene.setTool(intro.key in MATERIALS ? intro.key : this.gameScene.tool);
-    this.scene.launch('Overlay', { kind: 'intro', level: this.n });
+    if (intro.key in MATERIALS || intro.key === 'balloon') this.g.setTool(intro.key);
+    openOverlay('intro', { level: this.n });
   }
 }
-
-export { FONT };
