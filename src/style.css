@@ -1,0 +1,43 @@
+@font-face {
+  font-family: 'Fredoka';
+  src: url('./fonts/Fredoka.ttf') format('truetype');
+  font-weight: 300 700;
+  font-display: block;
+}
+
+/* No text selection / callouts on long-press (CrazyGames requirement). */
+html,
+body,
+#game,
+#game * {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #12305a;
+  overscroll-behavior: none;
+}
+/* The game area stays clear of notches and the home bar (viewport-fit=cover in index.html). */
+#game {
+  position: fixed;
+  top: env(safe-area-inset-top, 0px);
+  right: env(safe-area-inset-right, 0px);
+  bottom: env(safe-area-inset-bottom, 0px);
+  left: env(safe-area-inset-left, 0px);
+  touch-action: none;
+}
+#boot-msg {
+  color: #dbe9ff;
+  font: 600 22px Fredoka, system-ui, sans-serif;
+  text-align: center;
+  padding-top: 40vh;
+  margin: 0;
+}

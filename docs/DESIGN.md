@@ -1,0 +1,133 @@
+# Bridge Boss (working title): design
+
+A physics bridge-building puzzle for CrazyGames, built to be played with one thumb on a phone in portrait as well as with a mouse. You build a bridge from planks and ropes on a budget, press **Go**, and vehicles drive across. If the bridge holds, you get stars for how little you spent. If it fails, you watch it snap, replay it in slow motion, fix it and try again.
+
+## 1. The competition on CrazyGames (checked 2026-12-12)
+
+| Game | What it does well | What we do differently |
+| --- | --- | --- |
+| **Bridge Builder** (FreePDA, Unity, 8.8 from 52k votes) | Free-length metal beams; Space to test, Z to undo; new scenery; hints that build the bridge for you | A grid with snapping joints (precise on touch); stars for budget; hints show a blueprint but you still build it |
+| **Bridge Disaster** (new, Dec 2026, 26 levels) | Road, wood, steel and cable; green-to-red strain; slow-motion breaks; disasters; Endless mode | No disasters or feature race. We focus on budget mastery, phone portrait, springs and balloons, and a stress preview while you build |
+| **Railway Bridge** (8.3) | Rails, trusses, ropes; train weight classes; sandbox | Road vehicles with different weights, mixed convoys |
+| **Construct a Bridge** (2018, 10 levels, many dislikes) | Anchors plus a budget | 40 levels, fair difficulty, modern touch controls |
+| **Draw Bridge** / **Draw Bridge Puzzle** (portrait) | One freehand line, quick | A real truss puzzle, still portrait-friendly |
+
+Gaps we fill:
+
+1. **Portrait phone building.** Every truss builder on the site is landscape-only. Ours plays in portrait and landscape and keeps the bridge when you rotate.
+2. **Stress preview while building.** The build view tints each beam by the load it carries under its own weight, so you see weak spots before pressing Go.
+3. **Budget stars.** The meter shows the 3-star and 2-star marks, and every level has a 3-star solution checked in the tests.
+4. **Instant slow-motion replay.** The simulation is deterministic, so a replay is just a re-run of the same test; it costs nothing to store.
+5. **Springs and balloons**, which no competitor lists.
+
+### Title check
+
+- **"Bridge Boss"** is the title of an obscure 2017 Amazon Appstore bridge game (DADBODGOD, 2 reviews). It is not on CrazyGames, Poki, itch.io, Google Play, the App Store or Steam. It works as a working title; the user chooses the final name.
+- Free alternatives: **"Budget Bridge"** and **"Plank & Rope"**.
+- Avoid: "Snap Bridge" (Nikon's SnapBridge app), "Hold The Bridge" (a Playgama game), and "Bridge It Cheap" (too close to the Steam game "Bridge It").
+
+## 2. Core loop
+
+1. **Look:** a gap, some anchor points (red joints), the vehicles waiting, and the budget.
+2. **Build:** drag from a joint to draw a member, which snaps to the 1 m grid and is limited to its material's length. Tap **Erase** and then a member to remove it. **Undo** and **Redo** are always available. The meter shows money spent against the 3★, 2★ and budget marks.
+3. **Go:** the scene turns from blueprint to daylight and the vehicles drive across. Beams shift from their colour through yellow to red as they take load. Overloaded members snap in the middle, and the halves swing from their joints.
+4. **Result:**
+   - **Win:** a "Bridge held!" banner, stars, the cost and Next.
+   - **Fail:** a "Bridge collapsed!" banner with **Replay (slow-mo)** and **Fix it**. The bridge is kept, and the members that broke are marked in the build view.
+
+A test takes 5–15 s and a retry is one tap, which keeps the loop tight.
+
+## 3. Materials (introduced one at a time)
+
+| Material | Drivable | Notes | From |
+| --- | --- | --- | --- |
+| Plank | yes | Wooden deck, max 2.25 m | L1 |
+| Rope | no | Tension only, cheap, long (6.5 m); goes slack when pushed | L3 |
+| Beam | no | Wooden support (tension and compression) for triangles | L5 |
+| Steel | no | 4× stronger than a beam, heavier, reaches 3.25 m | L11 |
+| Steel deck | yes | For trucks and buses | L17 |
+| Cable | no | Strong steel rope, reaches 12.5 m: suspension bridges | L21 |
+| Spring | no | Soft and unbreakable: absorbs vehicles dropping in, lets a deck flex | L26 |
+| Balloon | (on a joint) | Lifts a joint, for gaps with no anchors | L30 |
+
+Vehicles: **Car** (900 kg), **Van** (1.5 t), **Bus** (2.6 t, long), **Truck** (4.2 t). Convoys mix them.
+
+## 4. Levels and difficulty curve
+
+40 levels in 5 places of 8. Each place adds one new idea, then mixes it with the old ones.
+
+1. **Creek (1–8):** plank, rope, beam; cars. L1 has a centre rock (two planks, the win comes within 20 s). L2 is a gap too wide for a plank chain: the first collapse, on purpose. L3 adds ropes from a cliff, L5 beams (triangles), L6–8 longer spans and budget pressure.
+2. **Canyon (9–16):** uneven banks, ramps, vans; steel from L11, deeper gaps and towers.
+3. **River (17–24):** steel deck and trucks (L17), buses, cable from L21, long suspension spans.
+4. **Badlands (25–32):** drops (vehicles land on the bridge from a ledge) and springs (L26); balloons from L30 for gaps with no anchors.
+5. **Summit (33–40):** everything mixed: mixed convoys, long spans, tight budgets.
+
+Difficulty rules (from the tester lessons):
+
+- **Honest:** every level has a reference solution checked in `npm test` that passes and costs no more than its 3★ mark. The 3★ mark is the reference cost rounded up to the next $50, so matching our design earns 3 stars.
+- **Early challenge:** L2 is meant to fail once, so the player sees the collapse (the fun) within the first minute; L5 asks for the first real truss.
+- **No spikes:** each new material gets a level where it is the obvious tool, before it is mixed with others.
+- **Budget:** the cap (★) is about 1.6× the 3★ mark early on, falling to about 1.3× in Summit. Over budget you can still test, but the level doesn't count.
+
+## 5. First 60 seconds
+
+- **0 s:** a new player loads straight into Level 1 (no menu, 1 click to play), in the blueprint view. A pulsing hand drags from the left anchor to the rock, with "Drag from a red joint to build a plank". Buttons are labelled: "Plank", "Undo", "Erase", "Go".
+- **~10 s:** two planks are placed and **Go** pulses. Daylight, the car rolls across, "Bridge held!", 3 stars and confetti.
+- **~25 s:** Level 2 is a wider gap with no rock. Planks across sag, and Go gives a slow-motion snap and a splash: "Bridge collapsed!" with a "Fix it" tip ("Too long to hold itself. Ropes from the cliff can hold it up").
+- **~40 s:** Level 3 (ropes) shows the rope tool, and the player wins with a cheap rope bridge, 3 stars.
+
+## 6. Physics (why our own solver)
+
+- **Solver:** XPBD ("small steps"): 24 substeps per 1/60 s tick, one constraint pass each.
+- **Force readout:** each member's force comes straight from the solver (λ/h²). A member breaks when its average force over a tick passes its tension or compression limit. It then snaps in the middle, and both halves stay pinned to their joints.
+- **Vehicles:** four particles: two wheels plus a braced body with soft suspension. Only wheels collide, with planks, steel deck and the ground. Drive is a speed-limited push along the contact surface, and the bridge takes the reaction.
+- **Determinism:**
+  - only `+ - * /` and `Math.sqrt` in the step, which are exactly rounded in every browser
+  - a fixed step and no randomness
+  - canonical order: joints sorted by position, members by their joints
+  - So the same bridge always gives the same result, on every device, and replays are re-runs. `npm test` checks this.
+- **Why not Matter.js:** its constraints are springy for stiff trusses and expose no constraint force, so we couldn't colour or break members by load.
+- **Cost:** about 0.03 ms per tick for a typical bridge on a laptop. A 15 s test runs headless in about 30 ms, and that is how the stress preview and the tests run.
+
+## 7. Controls
+
+| | Touch | Mouse / keyboard |
+| --- | --- | --- |
+| Build | drag from a joint | drag from a joint |
+| Erase | Erase tool, then tap | Erase tool or right-click |
+| Pan / zoom | drag empty space / pinch | drag empty space / wheel |
+| Undo / redo | buttons | buttons, Z / Y |
+| Materials | toolbar | toolbar, 1–7 |
+| Go / stop | button | button, Space |
+
+Joints and members have touch targets of at least 44 CSS px. While you drag, a label above your finger shows the length and price.
+
+## 8. Saves, SDK, ads
+
+- **Save** (`bridge-boss.save`, through `cg.save`, so it uses the SDK Data module on CrazyGames):
+  - stars per level and best cost
+  - the current bridge for each level (so a reload or rotation keeps it)
+  - settings and seen tips
+- **gameplayStart:** while building or testing.
+- **gameplayStop:** on menus, pause and results.
+- **loadingStart/Stop:** around Preload.
+- **happytime:** the first time you get 3 stars in a place.
+- **Midgame ad:** only on Next after a **win**, from Level 4 on, at most once every 3 minutes. Never after a failure.
+- **Rewarded ad:** **Blueprint hint**, which shows the reference bridge as a ghost to trace (first hint free on each of L1–5).
+- **Mute:** a speaker icon with a red cross when muted; the site's `muteAudio` always wins.
+
+## 9. Assets (no new downloads)
+
+- **Art:** drawn in code. The blueprint view uses a grid and white lines; the daylight view has a sky, hills, banks, water, wood grain, ropes, steel and vehicles. This fits the "blueprint" style noted in the to-do list and keeps the build tiny.
+- **UI:** Kenney UI Pack 2.0 buttons and Kenney Game Icons (CC0), the same files our other games use.
+- **Font:** Fredoka (SIL OFL 1.1), shipped with its licence.
+- **Sound:** every effect and the music loop ("Workshop", 38 s, marimba, plucked bass, shaker) is synthesised by `tools/gen-sounds.mjs`. The user asked that this game not reuse our other games' sounds, so none are shared.
+- Everything is logged in `CREDITS.md`. No CraftPix.
+
+## 10. Open questions (defaults taken)
+
+1. **Final name?** Default: keep "Bridge Boss" as the working title. Suggest "Budget Bridge" or "Plank & Rope" if the user wants one that is free.
+2. **Can you test over budget?** Default: yes, but the level doesn't count. It's more fun than refusing to build.
+3. **Should hints cost stars?** Default: no. A hint only shows a ghost, and you still have to build it.
+4. **Daily challenge, unlockable vehicles?** Default: not in v1. Revisit after Basic Launch metrics.
+5. **Orientation on CrazyGames:** default Both (portrait and landscape).
