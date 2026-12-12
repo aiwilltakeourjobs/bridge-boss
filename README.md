@@ -1,6 +1,6 @@
 # Bridge Boss (working title)
 
-A physics bridge-building puzzle for [CrazyGames](https://www.crazygames.com): build a bridge from planks and ropes on a budget, press **Go**, and watch the vehicles cross (or the bridge snap). Plays with touch in portrait and landscape, and with mouse and keyboard.
+A physics bridge-building puzzle for [CrazyGames](https://www.crazygames.com), drawn as a blueprint and built on PixiJS: build a bridge from planks and ropes on a budget, press **Go**, and watch the vehicles cross (or the bridge snap). Plays with touch in portrait and landscape, and with mouse and keyboard.
 
 - Design: [`docs/DESIGN.md`](docs/DESIGN.md)
 - Credits and licences: [`CREDITS.md`](CREDITS.md)
@@ -17,11 +17,13 @@ node tools/gen-sounds.mjs    # rebuild every sound and the music loop (needs ffm
 ## Layout
 
 ```
-src/sim/          deterministic XPBD physics (no Phaser): materials, vehicles, sim
+src/sim/          deterministic XPBD physics (no engine, no DOM): materials, vehicles, sim
 src/model/        the bridge you build: snapping, reach, budget, undo/redo
 src/levels/       level builder (define.js) and the levels with their reference bridges
-src/render/       drawing in code: blueprint and daylight looks, vehicles, particles
-src/scenes/       Boot, Preload, Menu, Levels, Game (world), Hud (toolbar, meter), Overlay (cards)
+src/render/       the world drawn as an engineering drawing (PixiJS Graphics): sections, decks, vehicles, dimensions
+src/app.js        PixiJS app shell: layers, scene switcher, game clock, resize
+src/ui.js         UI kit: chamfered panels, outlined buttons, stamps, rulers; src/icons.js line-art icons
+src/scenes/       Menu, Levels, Game (world), Hud (toolbar, ruler), Overlay (cards)
 src/cg.js         the CrazyGames SDK v3 wrapper from crazygames-template
 test/             node --test suites
 tools/            level table, sound generator

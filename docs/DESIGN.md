@@ -30,10 +30,10 @@ Gaps we fill:
 
 1. **Look:** a gap, some anchor points (red joints), the vehicles waiting, and the budget.
 2. **Build:** drag from a joint to draw a member, which snaps to the 1 m grid and is limited to its material's length. Tap **Erase** and then a member to remove it. **Undo** and **Redo** are always available. The meter shows money spent against the 3★, 2★ and budget marks.
-3. **Go:** the scene turns from blueprint to daylight and the vehicles drive across. Beams shift from their colour through yellow to red as they take load. Overloaded members snap in the middle, and the halves swing from their joints.
+3. **Go:** the build grid fades, a LOAD TEST readout starts, and the vehicles drive across. Members glow from white ink through amber to red as they take load. Overloaded members snap in the middle, and the halves swing from their joints.
 4. **Result:**
-   - **Win:** a "Bridge held!" banner, stars, the cost and Next.
-   - **Fail:** a "Bridge collapsed!" banner with **Replay (slow-mo)** and **Fix it**. The bridge is kept, and the members that broke are marked in the build view.
+   - **Win:** an APPROVED stamp, stars, a cost table and Next.
+   - **Fail:** a FAILED stamp with the reason ("Bridge collapsed"), **Slow-mo** replay and **Fix it**. The bridge is kept, and the members that broke are marked in the build view.
 
 A test takes 5–15 s and a retry is one tap, which keeps the loop tight.
 
@@ -57,7 +57,7 @@ Vehicles: **Car** (900 kg), **Van** (1.5 t), **Bus** (2.6 t, long), **Truck** (4
 40 levels in 5 places of 8. Each place adds one new idea, then mixes it with the old ones.
 
 1. **Creek (1–8):** plank, rope, beam; cars. L1 has a centre rock (two planks, the win comes within 20 s). L2 is a gap too wide for a plank chain: the first collapse, on purpose. L3 adds ropes from a cliff, L5 beams (triangles), L6–8 longer spans and budget pressure.
-2. **Canyon (9–16):** uneven banks, ramps, vans; steel from L11, deeper gaps and towers.
+2. **Canyon (9–16):** uneven banks and ramps (L9–10, cars); vans and steel from L11, deeper gaps and towers.
 3. **River (17–24):** steel deck and trucks (L17), buses, cable from L21, long suspension spans.
 4. **Badlands (25–32):** drops (vehicles land on the bridge from a ledge) and springs (L26); balloons from L30 for gaps with no anchors.
 5. **Summit (33–40):** everything mixed: mixed convoys, long spans, tight budgets.
@@ -72,8 +72,8 @@ Difficulty rules (from the tester lessons):
 ## 5. First 60 seconds
 
 - **0 s:** a new player loads straight into Level 1 (no menu, 1 click to play), in the blueprint view. A pulsing hand drags from the left anchor to the rock, with "Drag from a red joint to build a plank". Buttons are labelled: "Plank", "Undo", "Erase", "Go".
-- **~10 s:** two planks are placed and **Go** pulses. Daylight, the car rolls across, "Bridge held!", 3 stars and confetti.
-- **~25 s:** Level 2 is a wider gap with no rock. Planks across sag, and Go gives a slow-motion snap and a splash: "Bridge collapsed!" with a "Fix it" tip ("Too long to hold itself. Ropes from the cliff can hold it up").
+- **~10 s:** two planks are placed and **Go** pulses. The car rolls across, an APPROVED stamp, 3 stars and a burst of ink.
+- **~25 s:** Level 2 is a wider gap with no rock. Planks across sag, and Go gives a slow-motion snap and a splash: a FAILED stamp, "Bridge collapsed", with a "Fix it" tip ("Too long to hold itself. Ropes from the cliff can hold it up").
 - **~40 s:** Level 3 (ropes) shows the rope tool, and the player wins with a cheap rope bridge, 3 stars.
 
 ## 6. Physics (why our own solver)
@@ -110,21 +110,58 @@ Joints and members have touch targets of at least 44 CSS px. While you drag, a l
   - settings and seen tips
 - **gameplayStart:** while building or testing.
 - **gameplayStop:** on menus, pause and results.
-- **loadingStart/Stop:** around Preload.
+- **loadingStart/Stop:** around the font and sound loading.
 - **happytime:** the first time you get 3 stars in a place.
 - **Midgame ad:** only on Next after a **win**, from Level 4 on, at most once every 3 minutes. Never after a failure.
 - **Rewarded ad:** **Blueprint hint**, which shows the reference bridge as a ghost to trace (first hint free on each of L1–5).
 - **Mute:** a speaker icon with a red cross when muted; the site's `muteAudio` always wins.
 
-## 9. Assets (no new downloads)
+## 9. Engine and art direction
 
-- **Art:** drawn in code. The blueprint view uses a grid and white lines; the daylight view has a sky, hills, banks, water, wood grain, ropes, steel and vehicles. This fits the "blueprint" style noted in the to-do list and keeps the build tiny.
-- **UI:** Kenney UI Pack 2.0 buttons and Kenney Game Icons (CC0), the same files our other games use.
-- **Font:** Fredoka (SIL OFL 1.1), shipped with its licence.
+### Engine: PixiJS, not Phaser
+
+Our first two games (Core Breaker, TTT Till AI Loses) are Phaser games with the Kenney UI pack, Fredoka and cream rounded cards, so they look like siblings. Bridge Boss must not, so it is built on **PixiJS 8** (a WebGL 2D renderer) with the template's plain HTML5 shell: `cg.js`, the SDK hooks, saves and ads are unchanged.
+
+- **Physics stays our own XPBD solver** (§6), not Planck.js or Matter.js. It is plain JS and was never tied to Phaser. It gives a force per member, which is what the stress colours and breaking need. Box2D-style revolute-joint chains (Planck) go soft on long trusses, and you have to poll reaction forces to break them. The solver uses no trig, so every browser gives bit-identical results; Planck's `Math.sin`/`cos` may differ between engines. The 40 reference bridges in the tests prove every level, so switching would mean retuning them all.
+- **App shell** (`src/app.js`): one canvas, three layers (scene, HUD, cards), a scene switcher, and our own game clock (`src/tween.js`). Ads freeze the clock and a test harness can step it.
+- The bundle is about 0.4 MB of JS, against 1.6 MB with Phaser.
+
+### Art direction: "drafting table"
+
+The whole game is an engineering drawing on blueprint paper. That fits a bridge builder, and nothing like it is in our catalogue.
+
+- **Paper:** Prussian-blue sheet (`#15497F`) with a 1 m minor grid and a 5 m major grid. Bars and panels use the deeper edge blue (`#082A52`).
+- **Ink:** everything is white technical line art (`#EAF3FF`), with secondary labels in pale blue. There is one accent, **cyan** (`#67E0FF`), for selection, primary buttons and the APPROVED stamp. **Amber** (`#FFC247`) marks stars and warnings, and **red** (`#FF5A4F`) marks anchors, failures and overload.
+- **Drawing conventions instead of cartoon art:**
+  - ground is a cut section with 45° hatching and a zigzag break line where it is cut off
+  - water is a tinted band with wave lines and the ▽ water-level mark
+  - decks are drawn in section (two edges, a filled core; steel deck adds cross-hatching)
+  - beams are single firm lines; steel members show two flanges and a web
+  - ropes are dashed, cables are solid, springs are zigzags
+  - joints are hollow pins; anchors are red pins with a centre mark
+  - vehicles are outline drawings with a coloured stripe and spoked wheels
+  - while you drag, a **dimension line** with arrowheads measures the new member, with a "PLANK 2.0 M $200" label
+- **Stress glows:** a member under load gets a soft halo in its stress colour: ink, then amber, then red. Snaps throw spinning ink splinters.
+- **UI shape language:**
+  - panels are sharp rectangles with two opposite corners cut and a thin inner rule, like a drawing's title block
+  - buttons are outlined, or filled cyan when primary
+  - labels are uppercase with wide letter spacing
+  - the budget meter is a **ruler** with tick marks
+  - results are **rubber stamps** (APPROVED / FAILED / OVER BUDGET) over a cost table
+  - the top bar reads like a title block ("LEVEL 12 DEEP CANYON / CANYON / SHEET 12 OF 40")
+  - menus sit on a bordered sheet; the main menu shows a Warren truss with its span dimension
+  - there are no rounded cards, no cream and no Kenney panels
+- **Font:** Kenney Future Narrow (CC0), a squared, technical face. It is not Fredoka or any rounded font, and none of our shipped games use it.
+- **Icons:** line-art icons drawn in code (`src/icons.js`), with no image files.
+
+## 10. Assets (no new downloads)
+
+- **Art and icons:** drawn in code (`src/render/draw.js`, `src/icons.js`, `src/ui.js`).
+- **Font:** Kenney Future Narrow (CC0), from the Kenney UI Pack: Sci-fi that was already on disk from the Core Breaker prep (no new download). A short licence note ships with it.
 - **Sound:** every effect and the music loop ("Workshop", 38 s, marimba, plucked bass, shaker) is synthesised by `tools/gen-sounds.mjs`. The user asked that this game not reuse our other games' sounds, so none are shared.
 - Everything is logged in `CREDITS.md`. No CraftPix.
 
-## 10. Open questions (defaults taken)
+## 11. Open questions (defaults taken)
 
 1. **Final name?** Default: keep "Bridge Boss" as the working title. Suggest "Budget Bridge" or "Plank & Rope" if the user wants one that is free.
 2. **Can you test over budget?** Default: yes, but the level doesn't count. It's more fun than refusing to build.

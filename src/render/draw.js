@@ -1,13 +1,15 @@
-// Drawing in code: terrain, water, members, joints, vehicles, particles. World metres are
-// mapped to world px with X = x * PPM, Y = -y * PPM (the sim is y-up, the screen y-down).
-// Two looks: 'blue' (the blueprint you build on) and 'day' (the test run).
-import { PPM, BLUEPRINT_GRID, ANCHOR } from '../config.js';
+// The world, drawn in code as an engineering drawing on blueprint paper (Pixi Graphics).
+// World metres map to world px with X = x * PPM, Y = -y * PPM (the sim is y-up, the screen
+// y-down). Both modes use the same sheet: 'build' shows the snap grid and the build area,
+// 'test' hides them and lets the stress colours glow.
+import { PPM, INK, INK_DIM, PAPER, PAPER_DEEP, PAPER_LIGHT, GRID_MINOR, GRID_MAJOR, CYAN, AMBER, RED } from '../config.js';
 import { MATERIALS } from '../sim/materials.js';
 import { bodyLength } from '../sim/vehicles.js';
 import { groundLines } from '../sim/sim.js';
 
 export const X = (x) => x * PPM;
 export const Y = (y) => -y * PPM;
+const M_ = (m) => m * PPM; // metres -> world px (widths)
 
 const lerp = (a, b, t) => a + (b - a) * t;
 export function mix(c1, c2, t) {
@@ -18,153 +20,131 @@ export function mix(c1, c2, t) {
   return (r << 16) | (g << 8) | b;
 }
 
-const YELLOW = 0xffd23f, RED = 0xff3b30;
-/** Member colour for a stress ratio (0 = no load, 1 = about to break). */
+/** Member colour for a stress ratio (0 = no load, 1 = about to break): ink -> amber -> red. */
 export function stressColor(base, s) {
   if (s <= 0.08) return base;
-  if (s < 0.55) return mix(base, YELLOW, (s - 0.08) / 0.47);
-  return mix(YELLOW, RED, (s - 0.55) / 0.45);
+  if (s < 0.55) return mix(base, AMBER, (s - 0.08) / 0.47);
+  return mix(AMBER, RED, (s - 0.55) / 0.45);
 }
 
-// ------------------------------------------------------------ backdrop
+// ------------------------------------------------------------ the sheet
 
-export const SKY = 0x8fd3ff;
-export const SKY_LOW = 0xd9f1ff;
-export const BLUE_BG = 0x1b4f8a;
-
-/** Distant hills and clouds behind everything (daylight only). bounds in metres. */
-export function drawBackdrop(g, b, look) {
+/** Paper grid over the whole view: 1 m minor lines, 5 m major lines. b: bounds in metres. */
+export function drawSheet(g, b) {
   g.clear();
-  if (look !== 'day') return;
-  // a soft band of light near the horizon
-  g.fillStyle(SKY_LOW, 0.55);
-  g.fillRect(X(b.x0 - 60), Y(b.waterY + 6), X(b.x1 - b.x0 + 120), PPM * 6);
-  // two rows of hills
-  const row = (base, amp, step, color, seed) => {
-    g.fillStyle(color, 1);
-    g.beginPath();
-    g.moveTo(X(b.x0 - 60), Y(b.waterY - 2));
-    for (let x = b.x0 - 60; x <= b.x1 + 60; x += step) {
-      const h = base + amp * (0.5 + 0.5 * Math.sin(x * 0.21 + seed) * Math.cos(x * 0.07 + seed * 2));
-      g.lineTo(X(x), Y(b.waterY + h));
-    }
-    g.lineTo(X(b.x1 + 60), Y(b.waterY - 2));
-    g.closePath();
-    g.fillPath();
-  };
-  row(5, 6, 2, 0xb5dcc8, 1.3);
-  row(2.5, 4, 1.5, 0x8cc7a5, 4.1);
-  // clouds
-  g.fillStyle(0xffffff, 0.9);
-  for (const [cx, cy, s] of [[b.x0 + 2, b.y1 + 2.5, 1], [b.x0 + 14, b.y1 + 4, 1.3], [b.x1 - 3, b.y1 + 1.5, 0.9], [b.x1 + 12, b.y1 + 3.5, 1.1]]) {
-    g.fillEllipse(X(cx), Y(cy), PPM * 3.2 * s, PPM * 1.1 * s);
-    g.fillEllipse(X(cx + 0.9 * s), Y(cy + 0.45 * s), PPM * 2 * s, PPM * 1.2 * s);
-    g.fillEllipse(X(cx - 0.9 * s), Y(cy + 0.2 * s), PPM * 1.6 * s, PPM * 0.9 * s);
-  }
+  const x0 = Math.floor(b.x0 - 40), x1 = Math.ceil(b.x1 + 40);
+  const y0 = Math.floor(b.y0 - 30), y1 = Math.ceil(b.y1 + 30);
+  g.rect(X(x0), Y(y1), X(x1 - x0), PPM * (y1 - y0)).fill({ color: PAPER });
+  for (let x = x0; x <= x1; x++) if (x % 5) g.moveTo(X(x), Y(y0)).lineTo(X(x), Y(y1));
+  for (let y = y0; y <= y1; y++) if (y % 5) g.moveTo(X(x0), Y(y)).lineTo(X(x1), Y(y));
+  g.stroke({ width: 1.2, color: GRID_MINOR, alpha: 0.45 });
+  for (let x = Math.ceil(x0 / 5) * 5; x <= x1; x += 5) g.moveTo(X(x), Y(y0)).lineTo(X(x), Y(y1));
+  for (let y = Math.ceil(y0 / 5) * 5; y <= y1; y += 5) g.moveTo(X(x0), Y(y)).lineTo(X(x1), Y(y));
+  g.stroke({ width: 2, color: GRID_MAJOR, alpha: 0.45 });
 }
 
-/** The build grid (blueprint only), over the buildable area. */
-export function drawGrid(g, level, look) {
+/** The build area (build mode only): brighter grid, snap crosses, a dashed border. */
+export function drawGrid(g, level, show) {
   g.clear();
-  if (look !== 'blue') return;
+  if (!show) return;
   const a = level.area;
-  g.lineStyle(1.5, BLUEPRINT_GRID, 0.55);
-  for (let x = a.x0; x <= a.x1; x++) g.lineBetween(X(x), Y(a.y0), X(x), Y(a.y1));
-  for (let y = a.y0; y <= a.y1; y++) g.lineBetween(X(a.x0), Y(y), X(a.x1), Y(y));
-  // grid points: small crosses read as "snap here"
-  g.fillStyle(0x9cc4ef, 0.7);
-  for (let x = a.x0; x <= a.x1; x++) for (let y = a.y0; y <= a.y1; y++) g.fillRect(X(x) - 2, Y(y) - 2, 4, 4);
-  g.lineStyle(3, 0x9cc4ef, 0.6);
-  g.strokeRect(X(a.x0), Y(a.y1), X(a.x1 - a.x0), PPM * (a.y1 - a.y0));
+  for (let x = a.x0; x <= a.x1; x++) g.moveTo(X(x), Y(a.y0)).lineTo(X(x), Y(a.y1));
+  for (let y = a.y0; y <= a.y1; y++) g.moveTo(X(a.x0), Y(y)).lineTo(X(a.x1), Y(y));
+  g.stroke({ width: 1.5, color: GRID_MAJOR, alpha: 0.7 });
+  const c = M_(0.07);
+  for (let x = a.x0; x <= a.x1; x++) for (let y = a.y0; y <= a.y1; y++) {
+    g.moveTo(X(x) - c, Y(y)).lineTo(X(x) + c, Y(y)).moveTo(X(x), Y(y) - c).lineTo(X(x), Y(y) + c);
+  }
+  g.stroke({ width: 2, color: INK_DIM, alpha: 0.75 });
+  dashedRect(g, X(a.x0), Y(a.y1), X(a.x1), Y(a.y0), M_(0.3), M_(0.15));
+  g.stroke({ width: 2.5, color: CYAN, alpha: 0.55 });
+}
+
+function dashedRect(g, x0, y0, x1, y1, on, off) {
+  dashed(g, x0, y0, x1, y0, on, off);
+  dashed(g, x1, y0, x1, y1, on, off);
+  dashed(g, x1, y1, x0, y1, on, off);
+  dashed(g, x0, y1, x0, y0, on, off);
+}
+
+function dashed(g, ax, ay, bx, by, on, off) {
+  const L = Math.hypot(bx - ax, by - ay);
+  if (L < 1e-6) return;
+  const ux = (bx - ax) / L, uy = (by - ay) / L;
+  for (let d = 0; d < L; d += on + off) {
+    const e = Math.min(L, d + on);
+    g.moveTo(ax + ux * d, ay + uy * d).lineTo(ax + ux * e, ay + uy * e);
+  }
 }
 
 // ------------------------------------------------------------ terrain and water
 
-function polyPath(g, pts) {
-  g.beginPath();
-  g.moveTo(X(pts[0][0]), Y(pts[0][1]));
-  for (let i = 1; i < pts.length; i++) g.lineTo(X(pts[i][0]), Y(pts[i][1]));
-  g.closePath();
+/**
+ * 45-degree section hatching inside a polygon (world px), the drawing convention for cut
+ * ground. Adds segments to the current path; the caller strokes.
+ */
+function hatch(g, pts, step) {
+  let lo = Infinity, hi = -Infinity;
+  for (const [x, y] of pts) { lo = Math.min(lo, y + x); hi = Math.max(hi, y + x); }
+  // lines x + y = c (screen y is down, so they rise to the right)
+  for (let c = Math.ceil(lo / step) * step; c <= hi; c += step) {
+    const xs = [];
+    for (let i = 0; i < pts.length; i++) {
+      const [px, py] = pts[i], [qx, qy] = pts[(i + 1) % pts.length];
+      const a = px + py - c, b = qx + qy - c;
+      if ((a < 0) === (b < 0)) continue;
+      const t = a / (a - b);
+      xs.push(px + (qx - px) * t);
+    }
+    xs.sort((p, q) => p - q);
+    for (let i = 0; i + 1 < xs.length; i += 2) g.moveTo(xs[i], c - xs[i]).lineTo(xs[i + 1], c - xs[i + 1]);
+  }
 }
 
-/** Banks, rocks and stone pillars under raised anchors. */
-export function drawTerrain(g, level, look) {
+/** The cut-off bottom of a section: a zigzag "break line". */
+function breakLine(g, x0, x1, y) {
+  const n = Math.max(2, Math.round((x1 - x0) / M_(1.2)));
+  g.moveTo(x0, y);
+  for (let i = 1; i <= n; i++) {
+    const xa = x0 + ((i - 0.62) * (x1 - x0)) / n, xb = x0 + ((i - 0.38) * (x1 - x0)) / n;
+    g.lineTo(xa, y).lineTo(xa + M_(0.12), y - M_(0.25)).lineTo(xb - M_(0.12), y + M_(0.25)).lineTo(xb, y);
+  }
+  g.lineTo(x1, y);
+}
+
+/** Banks, rocks and pillars under raised anchors, drawn as hatched cross-sections. */
+export function drawTerrain(g, level) {
   g.clear();
   const lines = groundLines(level);
-  const floor = level.water - 30;
-  const fills = [
-    [...lines[0], [lines[0][lines[0].length - 1][0], floor], [lines[0][0][0], floor]],
-    [...lines[1], [lines[1][lines[1].length - 1][0], floor], [lines[1][0][0], floor]],
-  ];
-  const day = look === 'day';
-  // the far wall of the gorge, behind everything in the gap
-  if (day) {
-    const lx = lines[0][lines[0].length - 1][0], rx = lines[1][0][0];
-    const top = Math.min(lines[0][lines[0].length - 1][1], lines[1][0][1]) - 0.5;
-    g.fillStyle(0xc49a6c, 1);
-    g.beginPath();
-    g.moveTo(X(lx), Y(level.water - 2));
-    g.lineTo(X(lx), Y(top));
-    for (let x = lx + 0.5; x < rx; x += 0.5) g.lineTo(X(x), Y(top - 0.35 - 0.3 * Math.abs(Math.sin(x * 1.7))));
-    g.lineTo(X(rx), Y(top));
-    g.lineTo(X(rx), Y(level.water - 2));
-    g.closePath();
-    g.fillPath();
-    g.fillStyle(0xb08560, 1);
-    for (let y = top - 1.6; y > level.water; y -= 1.4) g.fillRect(X(lx), Y(y), X(rx - lx), 5);
-  }
-  // pillars under anchors that float above the ground (stone towers behind the road)
+  // the section is cut off below the water line (and below the deepest ground point)
+  const floor = Math.min(level.water - 2.4, ...lines.slice(0, 2).flat().map((p) => p[1] - 0.6));
+  const px = (p) => [X(p[0]), Y(p[1])];
+  const bank = (line) => [...line, [line[line.length - 1][0], floor], [line[0][0], floor]].map(px);
+  const shapes = [bank(lines[0]), bank(lines[1]), ...(level.terrain.rocks || []).map((r) => r.map(px))];
+  // pillars under anchors that float above the ground
   for (const [ax, ay] of level.anchors) {
     const top = surfaceAt(lines, ax);
     if (ay <= top + 0.05) continue;
-    const bottom = top > -1e8 ? top : level.water - 1;
-    if (day) {
-      g.fillStyle(0x9aa3ad, 1);
-      g.fillRect(X(ax - 0.28), Y(ay + 0.1), PPM * 0.56, PPM * (ay + 0.1 - bottom));
-      g.fillStyle(0x7d8792, 1);
-      for (let y = bottom; y < ay; y += 0.6) g.fillRect(X(ax - 0.28), Y(y + 0.05), PPM * 0.56, 3);
-      g.lineStyle(3, 0x5d6670, 1);
-      g.strokeRect(X(ax - 0.28), Y(ay + 0.1), PPM * 0.56, PPM * (ay + 0.1 - bottom));
-    } else {
-      g.lineStyle(2, 0xdbe9ff, 0.8);
-      g.strokeRect(X(ax - 0.28), Y(ay + 0.1), PPM * 0.56, PPM * (ay + 0.1 - bottom));
-    }
+    const bottom = top > -1e8 ? top : floor;
+    shapes.push([[X(ax - 0.3), Y(ay + 0.1)], [X(ax + 0.3), Y(ay + 0.1)], [X(ax + 0.3), Y(bottom)], [X(ax - 0.3), Y(bottom)]]);
   }
-  const shapes = [...fills, ...(level.terrain.rocks || [])];
-  for (let i = 0; i < shapes.length; i++) {
-    const pts = shapes[i];
-    if (day) {
-      g.fillStyle(i < 2 ? 0x9b6a43 : 0x8a8f98, 1);
-      polyPath(g, pts);
-      g.fillPath();
-      g.lineStyle(4, i < 2 ? 0x6e4a2f : 0x5d6670, 1);
-      polyPath(g, pts);
-      g.strokePath();
-    } else {
-      g.fillStyle(0x163f70, 1);
-      polyPath(g, pts);
-      g.fillPath();
-      g.lineStyle(3, 0xdbe9ff, 0.9);
-      polyPath(g, pts);
-      g.strokePath();
-    }
+  for (const s of shapes) g.poly(s.flat(), true).fill({ color: PAPER_DEEP, alpha: 0.75 });
+  for (const s of shapes) hatch(g, s, M_(0.32));
+  g.stroke({ width: 1.5, color: INK_DIM, alpha: 0.45 });
+  // outlines: the ground surface heavy, the cut-off bottom as a break line
+  for (const s of shapes) {
+    g.moveTo(s[0][0], s[0][1]);
+    for (let i = 1; i < s.length; i++) g.lineTo(s[i][0], s[i][1]);
+    g.closePath();
   }
-  // grass / road strip along the bank tops
+  g.stroke({ width: 2.5, color: INK, alpha: 0.85, join: 'round' });
   for (const line of lines.slice(0, 2)) {
-    for (let i = 0; i < line.length - 1; i++) {
-      const [x1, y1] = line[i], [x2, y2] = line[i + 1];
-      if (x1 === x2) continue; // cliff face
-      if (day) {
-        g.lineStyle(10, 0x6cc04a, 1);
-        g.lineBetween(X(x1), Y(y1) + 3, X(x2), Y(y2) + 3);
-        g.lineStyle(4, 0x4e9a35, 1);
-        g.lineBetween(X(x1), Y(y1) + 9, X(x2), Y(y2) + 9);
-      } else {
-        g.lineStyle(4, 0xffffff, 0.9);
-        g.lineBetween(X(x1), Y(y1), X(x2), Y(y2));
-      }
-    }
+    g.moveTo(X(line[0][0]), Y(line[0][1]));
+    for (let i = 1; i < line.length; i++) g.lineTo(X(line[i][0]), Y(line[i][1]));
   }
+  g.stroke({ width: 5, color: INK, join: 'round', cap: 'round' });
+  for (const line of lines.slice(0, 2)) breakLine(g, X(line[0][0]) - M_(1), X(line[line.length - 1][0]), Y(floor));
+  g.stroke({ width: 2, color: INK, alpha: 0.7 });
 }
 
 function surfaceAt(lines, x) {
@@ -179,228 +159,171 @@ function surfaceAt(lines, x) {
   return best;
 }
 
-/** Water with moving ripples. t: seconds. */
-export function drawWater(g, level, b, look, t) {
+/** Water: a tinted band with moving wave lines and a water-level mark. t: seconds. */
+export function drawWater(g, level, b, t) {
   g.clear();
   const top = level.water;
-  const x0 = b.x0 - 60, x1 = b.x1 + 60;
-  if (look === 'day') {
-    g.fillStyle(0x2f86c9, 0.92);
-    g.fillRect(X(x0), Y(top), X(x1 - x0), PPM * 40);
-    g.fillStyle(0x58a9e3, 1);
-    g.fillRect(X(x0), Y(top), X(x1 - x0), 8);
-    g.lineStyle(3, 0xbfe4ff, 0.7);
-    for (let i = 0; i < 26; i++) {
-      const wx = x0 + ((i * 7.3 + t * 0.6) % (x1 - x0));
-      const wy = top - 0.6 - (i % 4) * 0.7;
-      g.lineBetween(X(wx), Y(wy), X(wx + 0.9), Y(wy));
+  const x0 = b.x0 - 50, x1 = b.x1 + 50;
+  g.rect(X(x0), Y(top), X(x1 - x0), PPM * 40).fill({ color: PAPER_LIGHT, alpha: 0.55 });
+  for (let i = 0; i < 3; i++) {
+    const amp = 0.08 - i * 0.02;
+    for (let x = x0; x <= x1; x += 0.5) {
+      const y = top - i * 0.55 + amp * Math.sin(x * 1.3 + t * (1.6 - i * 0.3) + i * 2);
+      if (x === x0) g.moveTo(X(x), Y(y));
+      else g.lineTo(X(x), Y(y));
     }
-  } else {
-    g.lineStyle(3, 0x9cc4ef, 0.8);
-    for (let i = 0; i < 3; i++) {
-      g.beginPath();
-      for (let x = x0; x <= x1; x += 0.5) {
-        const y = top - i * 0.6 + 0.12 * Math.sin(x * 1.3 + t * 2 + i);
-        if (x === x0) g.moveTo(X(x), Y(y));
-        else g.lineTo(X(x), Y(y));
-      }
-      g.strokePath();
-    }
+    g.stroke({ width: i ? 1.5 : 2.5, color: INK, alpha: i ? 0.35 : 0.8 });
   }
+  // the water-level symbol: an inverted triangle on the surface with two short lines under it
+  const lines = groundLines(level);
+  const wx = (lines[0][lines[0].length - 1][0] + lines[1][0][0]) / 2;
+  const s = 0.32;
+  g.poly([X(wx - s), Y(top + s * 1.1), X(wx + s), Y(top + s * 1.1), X(wx), Y(top + 0.02)], true).stroke({ width: 2, color: INK, alpha: 0.8 });
+  g.moveTo(X(wx - s * 0.8), Y(top - 0.18)).lineTo(X(wx + s * 0.8), Y(top - 0.18))
+    .moveTo(X(wx - s * 0.45), Y(top - 0.34)).lineTo(X(wx + s * 0.45), Y(top - 0.34)).stroke({ width: 2, color: INK, alpha: 0.6 });
 }
 
 // ------------------------------------------------------------ bridge
 
-/** One member from (x1,y1) to (x2,y2) in metres. s: stress ratio. opts: { ghost, slack, alpha, blueColor } */
-export function drawMember(g, mat, x1, y1, x2, y2, look, s = 0, opts = {}) {
+/**
+ * One member from (x1,y1) to (x2,y2) in metres. s: stress ratio 0..1.
+ * opts: { ghost, slack, alpha, glow }.
+ */
+export function drawMember(g, mat, x1, y1, x2, y2, s = 0, opts = {}) {
   const M = MATERIALS[mat];
   const alpha = opts.alpha ?? 1;
   const ax = X(x1), ay = Y(y1), bx = X(x2), by = Y(y2);
   const dx = bx - ax, dy = by - ay;
   const L = Math.hypot(dx, dy) || 1;
-  const nx = -dy / L, ny = dx / L;
-  if (look === 'blue' || opts.ghost) {
-    const base = opts.ghost ? 0xffffff : M.blue;
-    const c = opts.ghost ? base : stressColor(base, s);
-    const w = Math.max(4, M.width * PPM * (M.road ? 0.75 : 0.9));
-    if (M.rope && !opts.ghost) {
-      g.lineStyle(Math.max(3, w), c, alpha);
-      dashed(g, ax, ay, bx, by, 10, 6);
-    } else if (M.spring) {
-      zigzag(g, ax, ay, bx, by, nx, ny, PPM * 0.16, Math.max(3, w * 0.5), c, alpha);
-    } else {
-      g.lineStyle(w, c, alpha);
-      g.lineBetween(ax, ay, bx, by);
-      if (M.road) {
-        g.lineStyle(2, BLUE_BG, alpha * 0.9);
-        g.lineBetween(ax + nx * w * 0.18, ay + ny * w * 0.18, bx + nx * w * 0.18, by + ny * w * 0.18);
-      }
-    }
+  const ux = dx / L, uy = dy / L, nx = -uy, ny = ux;
+  if (opts.ghost) {
+    // construction lines: thin, dashed, long dash + short dash
+    dashed(g, ax, ay, bx, by, M_(0.35), M_(0.14));
+    g.stroke({ width: M_(0.05), color: INK, alpha: alpha });
     return;
   }
-  // daylight
-  const col = stressColor(M.color, s);
-  const dark = stressColor(M.dark, s * 0.8);
-  if (M.rope) {
-    const w = Math.max(2.5, M.width * PPM);
-    g.lineStyle(w + 2, dark, alpha);
-    if (opts.slack > 0.02) sag(g, ax, ay, bx, by, opts.slack * PPM * 0.6);
-    else g.lineBetween(ax, ay, bx, by);
-    g.lineStyle(w, col, alpha);
-    if (opts.slack > 0.02) sag(g, ax, ay, bx, by, opts.slack * PPM * 0.6);
-    else g.lineBetween(ax, ay, bx, by);
+  const c = stressColor(M.blue, s);
+  // glow: a soft wide stroke under a member that works hard
+  if (s > 0.3 && opts.glow !== false) {
+    g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: M_(M.road ? 0.62 : 0.4), color: c, alpha: alpha * (0.1 + 0.3 * Math.min(1, s)), cap: 'round' });
+  }
+  if (M.road) {
+    // a deck in section: two edges, a filled core, end ticks; steel deck adds cross-hatching
+    const hw = M_(mat === 'deck' ? 0.15 : 0.12);
+    g.poly([ax + nx * hw, ay + ny * hw, bx + nx * hw, by + ny * hw, bx - nx * hw, by - ny * hw, ax - nx * hw, ay - ny * hw], true)
+      .fill({ color: PAPER_DEEP, alpha: alpha * 0.95 });
+    g.moveTo(ax + nx * hw, ay + ny * hw).lineTo(bx + nx * hw, by + ny * hw)
+      .moveTo(ax - nx * hw, ay - ny * hw).lineTo(bx - nx * hw, by - ny * hw);
+    if (mat === 'deck') {
+      const n = Math.max(2, Math.round(L / M_(0.28)));
+      for (let i = 1; i < n; i++) {
+        const t = i / n;
+        g.moveTo(ax + dx * t - nx * hw, ay + dy * t - ny * hw).lineTo(ax + dx * t + ux * hw * 1.4 + nx * hw, ay + dy * t + uy * hw * 1.4 + ny * hw);
+      }
+    }
+    g.stroke({ width: M_(0.05), color: c, alpha, cap: 'butt' });
     return;
   }
   if (M.spring) {
-    zigzag(g, ax, ay, bx, by, nx, ny, PPM * 0.18, 4, col, alpha);
+    const amp = M_(0.15);
+    g.moveTo(ax, ay);
+    const n = 10;
+    for (let i = 1; i < n; i++) {
+      const t = i / n, side = i % 2 ? 1 : -1;
+      g.lineTo(ax + dx * t + nx * amp * side, ay + dy * t + ny * amp * side);
+    }
+    g.lineTo(bx, by).stroke({ width: M_(0.05), color: c, alpha, join: 'round' });
     return;
   }
-  const hw = (M.width * PPM) / 2;
-  g.fillStyle(dark, alpha);
-  quad(g, ax, ay, bx, by, nx, ny, hw + 2);
-  g.fillStyle(col, alpha);
-  quad(g, ax, ay, bx, by, nx, ny, hw - 1);
-  if (M.road) {
-    // the running surface: a lighter strip on top
-    g.fillStyle(mix(col, 0xffffff, 0.25), alpha);
-    const ox = nx * hw * 0.45, oy = ny * hw * 0.45;
-    quad(g, ax - ox, ay - oy, bx - ox, by - oy, nx, ny, hw * 0.32);
-  } else if (mat === 'steel') {
-    // rivets
-    g.fillStyle(dark, alpha);
-    const n = Math.max(2, Math.round(L / (PPM * 0.5)));
-    for (let i = 1; i < n; i++) g.fillCircle(ax + (dx * i) / n, ay + (dy * i) / n, 2.5);
+  if (M.rope) {
+    const w = M_(mat === 'cable' ? 0.06 : 0.045);
+    if (opts.slack > 0.02) {
+      // a slack rope sags (a parabola is close enough to a catenary here)
+      const depth = opts.slack * PPM * 0.6;
+      g.moveTo(ax, ay);
+      for (let i = 1; i <= 12; i++) {
+        const t = i / 12;
+        g.lineTo(ax + dx * t, ay + dy * t + 4 * t * (1 - t) * depth);
+      }
+      g.stroke({ width: w, color: c, alpha });
+    } else if (mat === 'cable') {
+      g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: w, color: c, alpha });
+    } else {
+      dashed(g, ax, ay, bx, by, M_(0.22), M_(0.1));
+      g.stroke({ width: w, color: c, alpha });
+    }
+    return;
   }
-}
-
-function quad(g, ax, ay, bx, by, nx, ny, hw) {
-  g.beginPath();
-  g.moveTo(ax + nx * hw, ay + ny * hw);
-  g.lineTo(bx + nx * hw, by + ny * hw);
-  g.lineTo(bx - nx * hw, by - ny * hw);
-  g.lineTo(ax - nx * hw, ay - ny * hw);
-  g.closePath();
-  g.fillPath();
-}
-
-function dashed(g, ax, ay, bx, by, on, off) {
-  const L = Math.hypot(bx - ax, by - ay);
-  const ux = (bx - ax) / L, uy = (by - ay) / L;
-  for (let d = 0; d < L; d += on + off) {
-    const e = Math.min(L, d + on);
-    g.lineBetween(ax + ux * d, ay + uy * d, ax + ux * e, ay + uy * e);
+  if (mat === 'steel') {
+    // a steel member: two flanges with a light web between
+    const hw = M_(0.08);
+    g.poly([ax + nx * hw, ay + ny * hw, bx + nx * hw, by + ny * hw, bx - nx * hw, by - ny * hw, ax - nx * hw, ay - ny * hw], true)
+      .fill({ color: c, alpha: alpha * 0.28 });
+    g.moveTo(ax + nx * hw, ay + ny * hw).lineTo(bx + nx * hw, by + ny * hw)
+      .moveTo(ax - nx * hw, ay - ny * hw).lineTo(bx - nx * hw, by - ny * hw)
+      .stroke({ width: M_(0.04), color: c, alpha });
+    return;
   }
+  // timber beam: one firm line
+  g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: M_(0.09), color: c, alpha, cap: 'round' });
 }
 
-function sag(g, ax, ay, bx, by, depth) {
-  g.beginPath();
-  g.moveTo(ax, ay);
-  const n = 10;
-  for (let i = 1; i <= n; i++) {
-    const t = i / n;
-    const s = 4 * t * (1 - t) * depth;
-    g.lineTo(ax + (bx - ax) * t, ay + (by - ay) * t + s);
-  }
-  g.strokePath();
-}
-
-function zigzag(g, ax, ay, bx, by, nx, ny, amp, w, c, alpha) {
-  g.lineStyle(w, c, alpha);
-  g.beginPath();
-  g.moveTo(ax, ay);
-  const n = 10;
-  for (let i = 1; i < n; i++) {
-    const t = i / n;
-    const side = i % 2 ? 1 : -1;
-    g.lineTo(ax + (bx - ax) * t + nx * amp * side, ay + (by - ay) * t + ny * amp * side);
-  }
-  g.lineTo(bx, by);
-  g.strokePath();
-}
-
-/** A joint: a bolt (day) or a ring (blueprint). Anchors are red. */
-export function drawJoint(g, x, y, look, anchor, r = 0.16) {
+/** A joint: a hollow pin. Anchors: a red pin with a centre mark. */
+export function drawJoint(g, x, y, anchor, r = 0.13) {
   const px = X(x), py = Y(y);
   if (anchor) {
-    g.fillStyle(0xffffff, 1);
-    g.fillCircle(px, py, PPM * r * 1.55);
-    g.fillStyle(ANCHOR, 1);
-    g.fillCircle(px, py, PPM * r * 1.15);
+    g.circle(px, py, M_(r * 1.45)).fill({ color: RED }).stroke({ width: M_(0.04), color: INK });
+    const c = M_(r * 0.8);
+    g.moveTo(px - c, py).lineTo(px + c, py).moveTo(px, py - c).lineTo(px, py + c).stroke({ width: M_(0.03), color: INK });
     return;
   }
-  if (look === 'blue') {
-    g.fillStyle(0x1b4f8a, 1);
-    g.fillCircle(px, py, PPM * r);
-    g.lineStyle(3, 0xffffff, 1);
-    g.strokeCircle(px, py, PPM * r);
-  } else {
-    g.fillStyle(0x4a4f5c, 1);
-    g.fillCircle(px, py, PPM * r * 0.95);
-    g.fillStyle(0xd6dbe3, 1);
-    g.fillCircle(px, py, PPM * r * 0.5);
-  }
+  g.circle(px, py, M_(r)).fill({ color: PAPER_DEEP }).stroke({ width: M_(0.04), color: INK });
 }
 
 /** A balloon tied to (x, y). bob: a small sway. */
-export function drawBalloon(g, x, y, look, bob = 0) {
+export function drawBalloon(g, x, y, bob = 0) {
   const px = X(x), py = Y(y);
   const bx = px + bob * 6, by = py - PPM * 1.5;
-  g.lineStyle(2, look === 'blue' ? 0xffffff : 0x5a5a5a, 0.9);
-  g.lineBetween(px, py, bx, by + PPM * 0.42);
-  g.fillStyle(look === 'blue' ? 0xff9fb2 : 0xff5d7a, 1);
-  g.fillEllipse(bx, by, PPM * 0.72, PPM * 0.86);
-  g.fillStyle(0xffffff, 0.45);
-  g.fillEllipse(bx - PPM * 0.14, by - PPM * 0.18, PPM * 0.18, PPM * 0.26);
+  g.moveTo(px, py).bezierCurveTo(px, py - PPM * 0.5, bx, by + PPM * 0.8, bx, by + PPM * 0.43).stroke({ width: M_(0.03), color: INK, alpha: 0.85 });
+  g.ellipse(bx, by, PPM * 0.36, PPM * 0.43).fill({ color: PAPER_DEEP, alpha: 0.9 }).stroke({ width: M_(0.05), color: 0xffa3b8 });
+  g.moveTo(bx - PPM * 0.2, by - PPM * 0.05).arc(bx, by, PPM * 0.2, Math.PI, Math.PI * 1.45).stroke({ width: M_(0.03), color: 0xffa3b8, alpha: 0.8 });
 }
 
 // ------------------------------------------------------------ vehicles
 
-/** Draw a vehicle from its four particles (metres) and its spec. */
+const ACCENT = { car: CYAN, van: 0x9fd0ff, bus: AMBER, truck: 0xb8ffd2 };
+
+/** Draw a vehicle from its wheel particles (metres) and its spec, as a line drawing. */
 export function drawVehicle(g, W, veh, angle) {
-  const [wr, wf, tr, tf] = veh.nodes;
+  const [wr, wf] = veh.nodes;
   const v = veh.spec;
   const rx = W.x[wr], ry = W.y[wr], fx = W.x[wf], fy = W.y[wf];
   let ux = fx - rx, uy = fy - ry;
   const L = Math.hypot(ux, uy) || 1;
   ux /= L; uy /= L;
   const nx = -uy, ny = ux; // up, in metres
-  // local frame: origin at the middle between the wheels
   const ox = (rx + fx) / 2, oy = (ry + fy) / 2;
   const P = (lx, ly) => [X(ox + ux * lx + nx * ly), Y(oy + uy * lx + ny * ly)];
   const half = bodyLength(v) / 2;
   const top = v.roof + 0.15;
-  const body = bodyShape(v.key, half, top);
-  g.fillStyle(0x000000, 0.18);
-  shape(g, body.map(([a, b]) => P(a + 0.05, b - 0.08)));
-  g.fillStyle(v.color, 1);
-  shape(g, body.map(([a, b]) => P(a, b)));
-  // windows
-  g.fillStyle(0xd9f3ff, 1);
-  for (const win of windows(v.key, half, top)) shape(g, win.map(([a, b]) => P(a, b)));
-  // wheels
+  const accent = ACCENT[v.key] || CYAN;
+  const body = bodyShape(v.key, half, top).map(([a, b]) => P(a, b)).flat();
+  g.poly(body, true).fill({ color: PAPER_DEEP, alpha: 0.92 }).stroke({ width: M_(0.05), color: INK, join: 'round' });
+  for (const win of windows(v.key, half, top)) g.poly(win.map(([a, b]) => P(a, b)).flat(), true).stroke({ width: M_(0.03), color: INK, alpha: 0.75, join: 'round' });
+  // an accent stripe along the body
+  const [s0x, s0y] = P(-half + 0.1, top * 0.32), [s1x, s1y] = P(half - 0.1, top * 0.32);
+  g.moveTo(s0x, s0y).lineTo(s1x, s1y).stroke({ width: M_(0.06), color: accent });
+  // wheels: rim, hub, spokes (trig is fine here: drawing never feeds back into the sim)
   for (const [wx, wy] of [[rx, ry], [fx, fy]]) {
     const cx = X(wx), cy = Y(wy), r = v.wheel * PPM;
-    g.fillStyle(0x2b2d33, 1);
-    g.fillCircle(cx, cy, r);
-    g.fillStyle(0xc9ced6, 1);
-    g.fillCircle(cx, cy, r * 0.48);
-    g.lineStyle(3, 0x2b2d33, 1);
+    g.circle(cx, cy, r).fill({ color: PAPER_DEEP }).stroke({ width: M_(0.05), color: INK });
+    g.circle(cx, cy, r * 0.32).stroke({ width: M_(0.03), color: INK });
     for (let i = 0; i < 3; i++) {
-      // spokes: rotation drawn with trig is fine here, it never feeds back into the sim
       const a = angle + (i * Math.PI * 2) / 3;
-      g.lineBetween(cx, cy, cx + Math.cos(a) * r * 0.45, cy + Math.sin(a) * r * 0.45);
+      g.moveTo(cx + Math.cos(a) * r * 0.32, cy + Math.sin(a) * r * 0.32).lineTo(cx + Math.cos(a) * r * 0.85, cy + Math.sin(a) * r * 0.85);
     }
+    g.stroke({ width: M_(0.03), color: INK, alpha: 0.8 });
   }
-  // nodes tr/tf are only used for physics; the body is drawn from the wheel axis so it stays crisp
-  void tr; void tf;
-}
-
-function shape(g, pts) {
-  g.beginPath();
-  g.moveTo(pts[0][0], pts[0][1]);
-  for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
-  g.closePath();
-  g.fillPath();
 }
 
 function bodyShape(key, half, top) {
@@ -426,6 +349,26 @@ function windows(key, half, top) {
   return [[[half * 0.8, top * 0.58], [half * 0.65, top * 0.66], [half * 0.62, top * 0.88], [half * 0.92, top * 0.66]]];
 }
 
+// ------------------------------------------------------------ dimension lines
+
+/**
+ * A dimension line between two points (world px), offset sideways by `off` px: extension
+ * lines, a measure line with arrowheads. Returns the label position (the caller adds text).
+ */
+export function drawDimension(g, ax, ay, bx, by, off, color = INK, width = 2) {
+  const L = Math.hypot(bx - ax, by - ay) || 1;
+  const ux = (bx - ax) / L, uy = (by - ay) / L, nx = -uy, ny = ux;
+  const pa = [ax + nx * off, ay + ny * off], pb = [bx + nx * off, by + ny * off];
+  const ext = Math.sign(off) * 8;
+  g.moveTo(ax + nx * Math.sign(off) * 4, ay + ny * Math.sign(off) * 4).lineTo(pa[0] + nx * ext, pa[1] + ny * ext)
+    .moveTo(bx + nx * Math.sign(off) * 4, by + ny * Math.sign(off) * 4).lineTo(pb[0] + nx * ext, pb[1] + ny * ext)
+    .moveTo(pa[0], pa[1]).lineTo(pb[0], pb[1]).stroke({ width, color, alpha: 0.9 });
+  const ah = Math.min(14, L / 4), aw = ah * 0.4;
+  g.poly([pa[0], pa[1], pa[0] + ux * ah + nx * aw, pa[1] + uy * ah + ny * aw, pa[0] + ux * ah - nx * aw, pa[1] + uy * ah - ny * aw], true).fill({ color });
+  g.poly([pb[0], pb[1], pb[0] - ux * ah + nx * aw, pb[1] - uy * ah + ny * aw, pb[0] - ux * ah - nx * aw, pb[1] - uy * ah - ny * aw], true).fill({ color });
+  return { x: (pa[0] + pb[0]) / 2 + nx * 14 * Math.sign(off), y: (pa[1] + pb[1]) / 2 + ny * 14 * Math.sign(off), angle: Math.atan2(uy, ux) };
+}
+
 // ------------------------------------------------------------ particles (visual only)
 
 export class Particles {
@@ -445,8 +388,9 @@ export class Particles {
         size: (opt.size ?? 0.12) * (0.6 + Math.random() * 0.8),
         color: Array.isArray(opt.color) ? opt.color[i % opt.color.length] : opt.color,
         grav: opt.grav ?? 9.8,
-        rect: !!opt.rect,
-        spin: (Math.random() - 0.5) * 12,
+        stick: !!opt.stick,
+        rot: Math.random() * 6.28,
+        spin: (Math.random() - 0.5) * 14,
       });
     }
   }
@@ -456,17 +400,23 @@ export class Particles {
       p.vy -= p.grav * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+      p.rot += p.spin * dt;
     }
     this.list = this.list.filter((p) => p.age < p.life);
   }
   draw(g) {
     for (const p of this.list) {
-      const a = 1 - p.age / p.life;
-      g.fillStyle(p.color, Math.min(1, a * 1.5));
-      if (p.rect) {
-        const s = p.size * PPM;
-        g.fillRect(X(p.x) - s / 2, Y(p.y) - s / 4, s, s / 2);
-      } else g.fillCircle(X(p.x), Y(p.y), p.size * PPM);
+      const a = Math.min(1, (1 - p.age / p.life) * 1.5);
+      const cx = X(p.x), cy = Y(p.y), s = p.size * PPM;
+      if (p.stick) {
+        // splinters: short spinning line fragments
+        const dx = Math.cos(p.rot) * s, dy = Math.sin(p.rot) * s;
+        g.moveTo(cx - dx, cy - dy).lineTo(cx + dx, cy + dy).stroke({ width: M_(0.045), color: p.color, alpha: a, cap: 'round' });
+      } else {
+        g.circle(cx, cy, s * 0.6).stroke({ width: M_(0.03), color: p.color, alpha: a });
+      }
     }
   }
 }
+
+export { PAPER };

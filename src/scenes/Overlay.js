@@ -1,237 +1,287 @@
-// Overlay: cards on top of the game. kinds:
-//   result  win ("Bridge held!", stars, Next) or fail ("Bridge collapsed!", Fix it, Replay)
-//   pause   Resume, Restart, Levels, settings
-//   hint    the blueprint hint: free on early levels, else a rewarded ad
-//   intro   a new material's card
+// Overlay: cards on top of the scene. kinds:
+//   result    win (APPROVED stamp, stars, Next) or fail (FAILED stamp, Fix it, Slow-mo, Hint)
+//   pause     Resume, Clear, Levels, settings, Main menu
+//   hint      the blueprint hint: free on early levels, else a rewarded ad
+//   intro     a new material's card
+//   settings  the menu's settings and credits
 // While a card is open the game counts as stopped (cg.gameplayStop) and the world ignores input.
 // Midgame ads: only on Next after a win, from FIRST_AD_LEVEL on (cg.js keeps them 3 min apart).
-import Phaser from 'phaser';
+import { Container, Graphics } from 'pixi.js';
 import cg from '@cg';
-import { layout, updateLayout, tap, font } from '../layout.js';
+import { layout, tap, font } from '../layout.js';
+import { app, go, closeOverlay, setPaused } from '../app.js';
 import { LEVELS } from '../levels/levels.js';
 import { MATERIALS, BALLOON } from '../sim/materials.js';
 import { VEHICLES } from '../sim/vehicles.js';
-import { text, button, blocker, card, vstack, starsRow, settingsRows, CARD } from '../ui.js';
+import { drawMember } from '../render/draw.js';
+import { text, button, blocker, card, vstack, starsRow, settingsRows, stamp, popIn, rule, fitWidth } from '../ui.js';
+import { icon } from '../icons.js';
+import { tween, ease } from '../tween.js';
 import { getSave, persist, recordWin, bestFor } from '../save.js';
 import { sfx, haptic } from '../sound.js';
-import { FIRST_AD_LEVEL, FREE_HINTS_UNTIL, INK } from '../config.js';
+import { FIRST_AD_LEVEL, FREE_HINTS_UNTIL, INK, INK_DIM, CYAN, AMBER, RED, TITLE } from '../config.js';
 
-const INK_CSS = '#2d3142';
-
-export class OverlayScene extends Phaser.Scene {
-  constructor() {
-    super('Overlay');
-  }
-
-  init(data) {
-    this.data_ = data;
+export class Overlay {
+  constructor(kind, data) {
+    this.kind = kind;
+    this.data = data;
     this.n = data.level;
     this.level = LEVELS[this.n - 1];
-  }
-
-  create() {
-    this.gameScene = this.scene.get('Game');
-    this.gameScene.blocked = true;
-    this.gameScene.cancelDrag?.();
-    cg.gameplayStop();
     this.recorded = false;
+    this.root = new Container();
+    app.layers.overlay.addChild(this.root);
+    app.scene?.cancelDrag?.();
+    cg.gameplayStop();
     this.build();
-    const onRelayout = () => this.build();
-    this.game.events.on('relayout', onRelayout);
-    this.events.once('shutdown', () => this.game.events.off('relayout', onRelayout));
   }
 
-  build() {
-    this.children.removeAll(true);
-    this.tweens.killAll();
-    this.cameras.main.setScroll(0, 0);
-    this.input.removeAllListeners();
-    updateLayout(this);
-    blocker(this, this.data_.kind === 'result' && this.data_.win ? 0.35 : 0.55);
-    const k = this.data_.kind;
-    if (k === 'result') this.result();
-    else if (k === 'pause') this.pause();
-    else if (k === 'hint') this.hint();
-    else if (k === 'intro') this.intro();
+  destroy() {
+    this.root.destroy({ children: true });
   }
 
+  relayout() {
+    this.build(false);
+  }
+
+  get game() {
+    return app.scene?.name === 'Game' ? app.scene : null;
+  }
+
+  build(animate = true) {
+    for (const c of this.root.removeChildren()) c.destroy({ children: true });
+    this.root.addChild(blocker(this.kind === 'result' && this.data.win ? 0.35 : 0.6));
+    const c = this[this.kind]();
+    this.root.addChild(c);
+    if (animate) popIn(c);
+  }
+
+  /** Close the card and go back to the scene (which restarts gameplay). */
   close(after) {
-    this.gameScene.blocked = false;
-    cg.gameplayStart();
-    this.scene.stop();
+    closeOverlay();
     after?.();
   }
 
-  /** Leave the level: a new Game scene for level n (or the menu). */
-  goTo(scene, data) {
-    this.gameScene.blocked = false;
-    this.scene.stop('Hud');
-    this.scene.stop('Game');
-    this.scene.stop();
-    this.scene.start(scene, data);
+  /** Leave the level for another scene. */
+  goTo(name, data) {
+    go(name, data);
   }
 
-  w() { return Math.min(560, layout.W - 48); }
+  w() { return Math.min(600, layout.W - 48); }
+
+  onKey(e) {
+    if (e.code === 'Escape' && (this.kind === 'pause' || this.kind === 'intro' || this.kind === 'settings')) this.close();
+  }
+
+  body(str, w, color = INK_DIM) {
+    return text(str, font(21, 14), color, { wrap: w, spacing: 1 });
+  }
 
   // ---------------------------------------------------------------- result
 
   result() {
-    const r = this.data_;
+    const r = this.data;
     const L = this.level;
-    const g = this.gameScene;
+    const g = this.game;
     const w = this.w();
+    const iw = w - 40;
     if (r.win && !r.over && !this.recorded) {
       this.recorded = true;
       const before = getSave().stars.filter((s) => s === 3).length;
-      this.rec = recordWin(this.n, r.stars, r.cost);
+      recordWin(this.n, r.stars, r.cost);
       if (r.stars === 3 && getSave().stars.filter((s) => s === 3).length > before && this.n % 8 === 0) cg.happytime();
       cg.reportProgress(Math.round((getSave().best.filter((b) => b > 0).length / LEVELS.length) * 100));
-      sfx(this, 'win', { volume: 0.7 });
+      sfx('win', { volume: 0.7 });
       haptic(30);
     } else if (!this.recorded) {
       this.recorded = true;
-      sfx(this, r.win ? 'error' : 'lose', { volume: 0.6 });
+      sfx(r.win ? 'error' : 'lose', { volume: 0.6 });
     }
     const rows = [];
+    const big = font(46, 24);
     if (r.win && !r.over) {
-      rows.push(text(this, 0, 0, 'Bridge held!', font(50, 24), '#23a26d', { fontStyle: '700' }));
-      const stars = starsRow(this, 0, 0, 0, tap(64, 36), 10);
-      const sc = this.add.container(0, 0, stars);
-      sc.setSize(stars.length * (stars[0].displayWidth + 10), stars[0].displayHeight);
-      rows.push(sc);
-      const size = tap(64, 36);
-      stars.forEach((s, i) => {
-        s.setTexture(i < r.stars ? 'star' : 'star_empty').setDisplaySize(size, size);
-        const target = s.scaleX;
-        s.setScale(0);
-        this.tweens.add({ targets: s, scale: target, delay: 200 + i * 220, duration: 320, ease: 'Back.easeOut', onStart: () => i < r.stars && sfx(this, 'star', { volume: 0.5, rate: 1 + i * 0.12 }) });
+      rows.push(stamp('APPROVED', CYAN, big));
+      const size = tap(60, 34);
+      const stars = starsRow(3, r.stars, size, 14);
+      stars.stars.forEach((s, i) => {
+        s.scale.set(0);
+        tween(s, { 'scale.x': 1, 'scale.y': 1 }, { delay: 200 + i * 220, duration: 320, ease: ease.back, onStart: () => i < r.stars && sfx('star', { volume: 0.5, rate: 1 + i * 0.12 }) });
       });
-      const best = bestFor(this.n);
-      rows.push(text(this, 0, 0, `Cost $${r.cost}` + (best && best < r.cost ? `   Best $${best}` : ''), font(28, 16), INK_CSS, { fontStyle: '700' }));
-      if (r.stars < 3) rows.push(text(this, 0, 0, `3 stars at $${L.stars[0]} or less.\nTry a cheaper bridge!`, font(22, 15), '#5a6078', { align: 'center' }));
+      rows.push(stars);
+      rows.push(this.table([
+        ['COST', `$${r.cost}`],
+        ['BUDGET', `$${L.budget}`],
+        ['3 STARS AT', `$${L.stars[0]} OR LESS`],
+        ...(bestFor(this.n) && bestFor(this.n) < r.cost ? [['YOUR BEST', `$${bestFor(this.n)}`]] : []),
+      ], iw));
+      if (r.stars < 3) rows.push(this.body('Try a cheaper bridge for 3 stars.', iw));
       const last = this.n >= LEVELS.length;
-      const next = button(this, 0, 0, last ? 'All levels' : 'Next level', () => this.next(), { color: 'green', width: w - 40, icon: 'i_next' });
-      const improve = button(this, 0, 0, 'Improve it', () => this.close(() => g.stop()), { color: 'blue', width: (w - 56) / 2 });
-      const levels = button(this, 0, 0, 'Levels', () => this.goTo('Levels', {}), { color: 'grey', width: (w - 56) / 2 });
-      rows.push(next, [improve, levels]);
+      rows.push(button(last ? 'All levels' : 'Next level', () => this.next(), { w: iw, kind: 'primary', iconName: 'next' }));
+      rows.push([
+        button('Improve it', () => this.close(() => g?.stop()), { w: (iw - 16) / 2, iconName: 'edit' }),
+        button('Levels', () => this.goTo('Levels'), { w: (iw - 16) / 2, iconName: 'grid' }),
+      ]);
     } else {
       // a snap anywhere means the bridge failed, whatever the vehicle did next
-      const reason = !r.win && g.lastFirstBreak ? 'fell' : r.reason;
-      const title = r.win ? 'Over budget!' : reason === 'stuck' ? 'Stuck!' : reason === 'flipped' ? 'Flipped over!' : 'Bridge collapsed!';
-      rows.push(text(this, 0, 0, title, font(50, 24), '#e2434b', { fontStyle: '700' }));
+      const reason = !r.win && g?.lastFirstBreak ? 'fell' : r.reason;
+      const title = r.win ? 'Over budget' : reason === 'stuck' ? 'Vehicle stuck' : reason === 'flipped' ? 'Vehicle flipped' : 'Bridge collapsed';
+      rows.push(stamp(r.win ? 'OVER BUDGET' : 'FAILED', r.win ? AMBER : RED, big));
+      rows.push(text(title.toUpperCase(), font(28, 17), INK, { spacing: 3 }));
       const why = r.win
-        ? `It held, but it cost $${r.cost}.\nThe budget is $${L.budget}.`
-        : reason === 'stuck' ? 'A vehicle couldn’t get across.\nIs the road too steep, or does it have a gap?'
-          : reason === 'flipped' ? 'The road twisted too much.\nKeep the deck smooth and level.'
-            : 'Red cross = it broke there.\nAdd triangles, ropes or stronger material.';
-      rows.push(text(this, 0, 0, why, font(23, 15), '#5a6078', { align: 'center', wordWrap: { width: w - 40 } }));
-      const fix = button(this, 0, 0, 'Fix it', () => this.close(() => g.stop()), { color: 'green', width: w - 40, icon: 'i_return' });
-      rows.push(fix);
+        ? `It held, but it cost $${r.cost}. The budget is $${L.budget}.`
+        : reason === 'stuck' ? "A vehicle couldn't get across. Is the road too steep, or does it have a gap?"
+          : reason === 'flipped' ? 'The road twisted too much. Keep the deck smooth and level.'
+            : 'A red cross marks each break. Add triangles, ropes or stronger material.';
+      rows.push(this.body(why, iw));
+      rows.push(button('Fix it', () => this.close(() => g?.stop()), { w: iw, kind: 'primary', iconName: 'edit' }));
       const pair = [];
-      if (!r.win && g.lastFirstBreak) pair.push(button(this, 0, 0, 'Slow-mo', () => this.close(() => g.go({ replay: true })), { color: 'blue', width: (w - 56) / 2, icon: 'i_replay' }));
-      if (!getSave().hints[this.n]) pair.push(button(this, 0, 0, 'Hint', () => { this.data_ = { kind: 'hint', level: this.n, from: 'result' }; this.build(); }, { color: 'yellow', width: (w - 56) / 2, icon: 'i_hint' }));
+      const half = (iw - 16) / 2;
+      if (!r.win && g?.lastFirstBreak) pair.push(button('Slow-mo', () => this.close(() => g.go({ replay: true })), { w: half, iconName: 'replay' }));
+      if (!getSave().hints[this.n]) pair.push(button('Hint', () => { this.kind = 'hint'; this.data = { level: this.n, from: 'result' }; this.build(); }, { w: half, kind: 'warn', iconName: 'hint' }));
       if (pair.length) rows.push(pair);
     }
-    const c = vstack(this, rows, { gap: 18 });
-    const cardC = card(this, c, { minW: w });
-    cardC.y -= 12;
-    this.tweens.add({ targets: cardC, scale: { from: cardC.cardScale * 0.85, to: cardC.cardScale }, alpha: { from: 0, to: 1 }, duration: 220, ease: 'Back.easeOut' });
+    return card(vstack(rows, { gap: 18 }), { minW: w, tag: `Sheet ${this.n} / test report` });
+  }
+
+  /** Two-column rows like a drawing's parts list. */
+  table(rows, w) {
+    const c = new Container();
+    const fs = font(20, 13);
+    const lh = Math.round(fs * 1.7);
+    const g = new Graphics();
+    c.addChild(g);
+    rows.forEach(([k, v], i) => {
+      const y = (i - (rows.length - 1) / 2) * lh;
+      const a = text(k, fs, INK_DIM, { anchor: [0, 0.5], spacing: 2 });
+      a.position.set(-w / 2 + 12, y);
+      const b = text(v, fs, INK, { anchor: [1, 0.5], spacing: 2 });
+      b.position.set(w / 2 - 12, y);
+      c.addChild(a, b);
+      g.moveTo(-w / 2, y + lh / 2).lineTo(w / 2, y + lh / 2);
+    });
+    g.moveTo(-w / 2, -rows.length * lh / 2).lineTo(w / 2, -rows.length * lh / 2);
+    g.stroke({ width: 1, color: INK_DIM, alpha: 0.5 });
+    c.w = w; c.h = rows.length * lh;
+    return c;
   }
 
   async next() {
     if (this.busy) return;
     this.busy = true;
     const n = this.n;
-    const go = () => (n >= LEVELS.length ? this.goTo('Levels', {}) : this.goTo('Game', { level: n + 1 }));
     // a midgame ad only here: after a win, from level FIRST_AD_LEVEL on (never after a failure)
     if (n >= FIRST_AD_LEVEL) {
-      await cg.midgameAd({ onPause: () => this.game.pause?.(), onResume: () => this.game.resume?.() });
+      await cg.midgameAd({ onPause: () => setPaused(true), onResume: () => setPaused(false) });
     }
-    go();
+    if (n >= LEVELS.length) this.goTo('Levels');
+    else this.goTo('Game', { level: n + 1 });
   }
 
   // ---------------------------------------------------------------- pause
 
   pause() {
-    const w = this.w();
-    const g = this.gameScene;
-    const rows = [text(this, 0, 0, 'Paused', font(44, 22), INK_CSS, { fontStyle: '700' })];
-    rows.push(button(this, 0, 0, 'Resume', () => this.close(), { color: 'green', width: w - 40, icon: 'i_go' }));
-    rows.push([
-      button(this, 0, 0, 'Clear bridge', () => this.close(() => g.mode === 'build' ? g.clearAll() : (g.stop(), g.clearAll())), { color: 'yellow', width: (w - 56) / 2, icon: 'i_trash' }),
-      button(this, 0, 0, 'Levels', () => this.goTo('Levels', {}), { color: 'blue', width: (w - 56) / 2, icon: 'i_menuGrid' }),
-    ]);
-    rows.push(...settingsRows(this, w - 40, { onChange: () => this.scene.get('Hud')?.soundBtn?.sync() }));
-    rows.push(button(this, 0, 0, 'Main menu', () => this.goTo('Menu', {}), { color: 'grey', width: w - 40, icon: 'i_home' }));
+    const g = this.game;
+    const wide = !layout.portrait; // landscape: two columns, so nothing has to shrink
+    const w = wide ? Math.min(1040, layout.W - 48) : this.w();
+    const iw = w - 40;
+    const col = wide ? (iw - 40) / 2 : iw;
+    const half = (col - 16) / 2;
+    const actions = [
+      button('Resume', () => this.close(), { w: col, kind: 'primary', iconName: 'go' }),
+      [
+        button('Clear', () => this.close(() => { if (g.mode !== 'build') g.stop(); g.clearAll(); }), { w: half, kind: 'danger', iconName: 'trash' }),
+        button('Levels', () => this.goTo('Levels'), { w: half, iconName: 'grid' }),
+      ],
+      button('Main menu', () => this.goTo('Menu'), { w: col, kind: 'dim', iconName: 'home' }),
+    ];
     const help = layout.touch
       ? 'Drag from a joint to build. Pinch to zoom, drag empty space to move.'
-      : 'Drag from a joint to build. Right-click removes. Wheel zooms, drag empty space to move.\nKeys: 1-7 materials, E erase, Z undo, Y redo, Space go.';
-    rows.push(text(this, 0, 0, help, font(18, 13), '#5a6078', { align: 'center', wordWrap: { width: w - 40 } }));
-    card(this, vstack(this, rows, { gap: 14 }), { minW: w, scroll: true });
+      : 'Drag from a joint to build. Right-click removes. Wheel zooms, drag empty space to move. Keys: 1-7 materials, E erase, Z undo, Y redo, Space go.';
+    const settings = [...settingsRows(col, { onChange: () => g?.hud?.soundBtn?.sync() }), text(help, font(16, 12), INK_DIM, { wrap: col, spacing: 1 })];
+    const title = text('PAUSED', font(40, 22), INK, { spacing: 6 });
+    const rows = wide
+      ? [title, [vstack(actions, { gap: 14 }), vstack(settings, { gap: 12 })]]
+      : [title, ...actions, rule(iw), ...settings];
+    return card(vstack(rows, { gap: 16, hgap: 40 }), { minW: w, tag: `Sheet ${this.n} / paused` });
   }
 
   // ---------------------------------------------------------------- hint
 
   hint() {
-    const w = this.w();
+    const w = this.w(), iw = w - 40;
     const free = this.n <= FREE_HINTS_UNTIL;
     const rows = [
-      text(this, 0, 0, 'Blueprint hint', font(42, 22), INK_CSS, { fontStyle: '700' }),
-      text(this, 0, 0, 'See the outline of a bridge that works and costs 3 stars. You still build it yourself.', font(22, 15), '#5a6078', { align: 'center', wordWrap: { width: w - 40 } }),
+      text('BLUEPRINT HINT', font(36, 20), INK, { spacing: 4 }),
+      this.body('See the outline of a bridge that works for 3 stars. You still build it yourself.', iw),
     ];
     const unlock = () => {
       getSave().hints[this.n] = true;
       persist();
-      const g = this.gameScene;
-      g.drawGhost();
-      this.scene.get('Hud')?.refresh();
-      this.close(() => (g.mode === 'test' ? g.stop() : null));
-      sfx(this, 'star', { volume: 0.5 });
+      const g = this.game;
+      this.close(() => { if (g?.mode === 'test') g.stop(); g?.drawGhost(); g?.hud?.refresh(); });
+      sfx('star', { volume: 0.5 });
     };
     if (free) {
-      rows.push(button(this, 0, 0, 'Show me (free)', unlock, { color: 'green', width: w - 40, icon: 'i_hint' }));
+      rows.push(button('Show me (free)', unlock, { w: iw, kind: 'primary', iconName: 'hint' }));
     } else {
-      const status = text(this, 0, 0, '', font(18, 13), '#e2434b');
-      const watch = button(this, 0, 0, 'Watch an ad', async () => {
+      const status = text('', font(17, 12), RED, { spacing: 1 });
+      const watch = button('Watch an ad', async () => {
         if (this.busy) return;
         this.busy = true;
         watch.setEnabled(false);
         const ok = await cg.rewardedAd({
-          onPause: () => this.game.pause?.(),
-          onResume: () => this.game.resume?.(),
-          onLateReward: () => { getSave().hints[this.n] = true; persist(); this.gameScene.drawGhost(); },
+          onPause: () => setPaused(true),
+          onResume: () => setPaused(false),
+          onLateReward: () => { getSave().hints[this.n] = true; persist(); this.game?.drawGhost(); this.game?.hud?.refresh(); },
         });
         this.busy = false;
+        if (app.overlay !== this) return;
         if (ok) unlock();
-        else { status.setText('No ad available right now. Try again later.'); watch.setEnabled(true); }
-      }, { color: 'green', width: w - 40, icon: 'i_go' });
+        else { status.text = 'NO AD AVAILABLE RIGHT NOW. TRY AGAIN LATER.'; watch.setEnabled(true); }
+      }, { w: iw, kind: 'primary', iconName: 'go' });
       rows.push(watch, status);
     }
-    rows.push(button(this, 0, 0, 'No thanks', () => this.close(), { color: 'grey', width: w - 40 }));
-    card(this, vstack(this, rows, { gap: 16 }), { minW: w });
+    rows.push(button('No thanks', () => this.close(), { w: iw, kind: 'dim' }));
+    return card(vstack(rows, { gap: 16 }), { minW: w, tag: `Sheet ${this.n} / hint` });
   }
 
   // ---------------------------------------------------------------- intro
 
   intro() {
-    const w = this.w();
+    const w = this.w(), iw = w - 40;
     const it = this.level.intro;
-    const rows = [text(this, 0, 0, it.title, font(40, 21), INK_CSS, { fontStyle: '700' })];
+    const rows = [text(it.title.toUpperCase(), font(34, 20), INK, { spacing: 4 })];
     if (MATERIALS[it.key]) {
       const M = MATERIALS[it.key];
-      const sw = this.add.image(0, 0, `mat_${it.key}`).setDisplaySize(tap(160, 90), tap(80, 45));
-      rows.push(sw);
-      rows.push(text(this, 0, 0, `$${M.cost} per metre  ·  up to ${M.maxLen.toFixed(1).replace('.0', '')} m long`, font(20, 14), '#5a6078'));
+      const sample = new Graphics();
+      drawMember(sample, it.key, -1.5, 0, 1.5, 0, 0, { glow: false });
+      const s = Math.min(1.2, (iw * 0.6) / 192);
+      sample.scale.set(s);
+      sample.w = 192 * s; sample.h = 40 * s;
+      rows.push(sample);
+      rows.push(text(`$${M.cost} PER METRE  /  UP TO ${M.maxLen.toFixed(1).replace('.0', '')} M LONG`, font(18, 12), CYAN, { spacing: 2 }));
     } else if (it.key === 'balloon') {
-      rows.push(this.add.image(0, 0, 'i_balloon').setDisplaySize(tap(80, 45), tap(80, 45)).setTint(0xff5d7a));
-      rows.push(text(this, 0, 0, `$${BALLOON.cost} each`, font(20, 14), '#5a6078'));
+      const b = icon('balloon', tap(80, 45), 0xffa3b8);
+      b.w = b.h = tap(80, 45);
+      rows.push(b);
+      rows.push(text(`$${BALLOON.cost} EACH`, font(18, 12), CYAN, { spacing: 2 }));
     } else if (VEHICLES[it.key]) {
-      rows.push(text(this, 0, 0, `${VEHICLES[it.key].name}: ${(VEHICLES[it.key].mass / 1000).toFixed(1)} t`, font(24, 15), '#5a6078'));
+      rows.push(text(`${VEHICLES[it.key].name.toUpperCase()}: ${(VEHICLES[it.key].mass / 1000).toFixed(1)} T`, font(22, 14), CYAN, { spacing: 2 }));
     }
-    rows.push(text(this, 0, 0, it.text, font(22, 15), '#2d3142', { align: 'center', wordWrap: { width: w - 40 } }));
-    rows.push(button(this, 0, 0, 'Got it', () => this.close(), { color: 'green', width: w - 40 }));
-    card(this, vstack(this, rows, { gap: 16 }), { minW: w, color: CARD });
+    rows.push(this.body(it.text.replace(/[‘’]/g, "'"), iw, INK));
+    rows.push(button('Got it', () => this.close(), { w: iw, kind: 'primary', iconName: 'check' }));
+    return card(vstack(rows, { gap: 16 }), { minW: w, tag: `Sheet ${this.n} / new` });
+  }
+
+  // ---------------------------------------------------------------- settings (menu)
+
+  settings() {
+    const w = Math.min(560, layout.W - 48), iw = w - 40;
+    const rows = [text('SETTINGS', font(36, 20), INK, { spacing: 5 }), ...settingsRows(iw, { onChange: () => app.scene?.soundBtn?.sync() })];
+    rows.push(rule(iw));
+    rows.push(text(`${TITLE.toUpperCase()}: a physics bridge puzzle. Made with PixiJS. Font: Kenney Future Narrow (CC0). Sounds, music and art: made for this game.`, font(16, 12), INK_DIM, { wrap: iw, spacing: 1 }));
+    rows.push(button('Close', () => this.close(), { w: iw, kind: 'primary', iconName: 'check' }));
+    return card(vstack(rows, { gap: 14 }), { minW: w, tag: 'Settings' });
   }
 }
 
-export { INK };
+export { fitWidth };

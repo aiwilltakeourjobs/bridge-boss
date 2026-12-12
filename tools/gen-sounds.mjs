@@ -2,7 +2,7 @@
 // Every sound in Bridge Boss is synthesised here: no sample packs, nothing shared with our
 // other games. Seeded noise, so running it again gives the same files.
 //
-//   node tools/gen-sounds.mjs      -> public/assets/audio/*.ogg + *.m4a, public/assets/music/workshop.m4a + .mp3
+//   node tools/gen-sounds.mjs      -> public/assets/audio/*.ogg + *.m4a, public/assets/music/workshop.mp3
 //
 // Needs ffmpeg (native vorbis encoder, AAC, libmp3lame). Our own work, CC0.
 import fs from 'node:fs';
@@ -354,7 +354,6 @@ const note = (n) => 440 * Math.pow(2, (n - 69) / 12);
   wav(w, st, 2);
   const dir = path.join(ROOT, 'public/assets/music');
   fs.mkdirSync(dir, { recursive: true });
-  ff('-i', w, '-c:a', 'aac', '-b:a', '112k', path.join(dir, 'workshop.m4a'));
   ff('-i', w, '-c:a', 'libmp3lame', '-b:a', '112k', path.join(dir, 'workshop.mp3'));
   console.log('music workshop', sec.toFixed(1) + 's');
 }

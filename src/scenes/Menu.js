@@ -1,79 +1,108 @@
-// Menu (returning players): title on the blueprint, Play (the next level), Levels, Settings.
-import Phaser from 'phaser';
+// Main menu: a drawing sheet with a border and title block, the title, Play and Levels,
+// and a truss drawn with its span dimension under the buttons.
+import { Container, Graphics } from 'pixi.js';
 import cg from '@cg';
-import { layout, updateLayout, tap, font } from '../layout.js';
+import { layout, font } from '../layout.js';
+import { app, go, openOverlay } from '../app.js';
 import { LEVELS } from '../levels/levels.js';
-import { text, button, soundButton, vstack, card, blocker, settingsRows, iconButton } from '../ui.js';
-import { getSave, totalStars, MAX_STARS, maxOpenLevel } from '../save.js';
-import { TITLE, BLUEPRINT, BLUEPRINT_GRID } from '../config.js';
-import { drawMember, drawJoint } from '../render/draw.js';
+import { drawMember, drawJoint, drawDimension } from '../render/draw.js';
+import { text, button, iconButton, soundButton, vstack, fitWidth } from '../ui.js';
+import { star } from '../icons.js';
+import { getSave, maxOpenLevel, totalStars, MAX_STARS } from '../save.js';
+import { TITLE, INK, INK_DIM, CYAN, AMBER, GRID_MINOR, GRID_MAJOR, PAPER, PPM } from '../config.js';
 
-export class MenuScene extends Phaser.Scene {
+/** The blueprint sheet behind menu screens: grid, border, margin ticks. */
+export function sheetBackground(withBorder = true) {
+  const { W, H } = layout;
+  const g = new Graphics();
+  g.rect(0, 0, W, H).fill({ color: PAPER });
+  const step = Math.round(Math.min(W, H) / 14);
+  for (let x = 0, i = 0; x <= W; x += step, i++) if (i % 5) g.moveTo(x, 0).lineTo(x, H);
+  for (let y = 0, i = 0; y <= H; y += step, i++) if (i % 5) g.moveTo(0, y).lineTo(W, y);
+  g.stroke({ width: 1, color: GRID_MINOR, alpha: 0.5 });
+  for (let x = 0; x <= W; x += step * 5) g.moveTo(x, 0).lineTo(x, H);
+  for (let y = 0; y <= H; y += step * 5) g.moveTo(0, y).lineTo(W, y);
+  g.stroke({ width: 1.5, color: GRID_MAJOR, alpha: 0.5 });
+  if (withBorder) {
+    const m = 12;
+    g.rect(m, m, W - 2 * m, H - 2 * m).stroke({ width: 2.5, color: INK, alpha: 0.8 });
+    g.rect(m + 6, m + 6, W - 2 * m - 12, H - 2 * m - 12).stroke({ width: 1, color: INK, alpha: 0.35 });
+  }
+  g.step = step;
+  return g;
+}
+
+export class MenuScene {
   constructor() {
-    super('Menu');
+    cg.gameplayStop();
+    this.root = new Container();
+    app.layers.scene.addChild(this.root);
+    this.build();
   }
 
-  create() {
-    cg.gameplayStop();
+  destroy() {}
+
+  relayout() {
     this.build();
-    const onRelayout = () => this.build();
-    this.game.events.on('relayout', onRelayout);
-    this.events.once('shutdown', () => this.game.events.off('relayout', onRelayout));
   }
 
   build() {
-    this.children.removeAll(true);
-    updateLayout(this);
+    for (const c of this.root.removeChildren()) c.destroy({ children: true });
     const { W, H } = layout;
-    this.cameras.main.setBackgroundColor(BLUEPRINT);
-    // grid paper + a truss drawing across the screen
-    const g = this.add.graphics();
-    g.lineStyle(1.5, BLUEPRINT_GRID, 0.5);
-    const step = Math.round(Math.min(W, H) / 12);
-    for (let x = 0; x < W; x += step) g.lineBetween(x, 0, x, H);
-    for (let y = 0; y < H; y += step) g.lineBetween(0, y, W, y);
-    const tg = this.add.graphics();
-    const n = Math.ceil(W / (step * 2)) + 1;
-    tg.setScale(step / 64);
-    for (let i = 0; i < n; i++) {
-      const x0 = i * 2;
-      drawMember(tg, 'road', x0, 0, x0 + 2, 0, 'blue', 0);
-      drawMember(tg, 'beam', x0, 0, x0 + 1, 1, 'blue', i === 3 ? 0.5 : 0);
-      drawMember(tg, 'beam', x0 + 1, 1, x0 + 2, 0, 'blue', i === 3 ? 0.9 : 0);
-      drawMember(tg, 'beam', x0 + 1, 1, x0 + 3, 1, 'blue', 0);
+    const bg = sheetBackground();
+    this.root.addChild(bg);
+
+    const w = Math.min(560, W - 64);
+    const next = Math.min(maxOpenLevel(), LEVELS.length);
+    const title = text(TITLE.toUpperCase(), font(92, 34), INK, { spacing: Math.round(font(92, 34) * 0.12) });
+    fitWidth(title, W - 64);
+    const sub = text('BUILD IT CHEAP. WATCH IT HOLD.', font(24, 14), CYAN, { spacing: 4 });
+    const starLine = new Container();
+    const st = star(font(26, 15), true, AMBER);
+    const stt = text(`${totalStars()} / ${MAX_STARS}`, font(24, 15), INK, { anchor: [0, 0.5], spacing: 2 });
+    st.position.set(-stt.width / 2 - 8, 0);
+    stt.position.set(-stt.width / 2 + 12, 2);
+    starLine.addChild(st, stt);
+    starLine.w = stt.width + 30; starLine.h = font(26, 15);
+    const level = Math.min(getSave().next, next) || 1;
+    const play = button(`Play level ${level}`, () => go('Game', { level }), { w: w * 0.8, kind: 'primary', iconName: 'go', size: 30 });
+    const levels = button('Levels', () => go('Levels'), { w: w * 0.8, iconName: 'grid' });
+    const stack = vstack([title, sub, 10, starLine, play, levels], { gap: 18 });
+    stack.position.set(W / 2, H * 0.42);
+    this.root.addChild(stack);
+
+    // a Warren truss with its span dimension, under the buttons (never through them)
+    const step = bg.step;
+    const bottom = stack.y + stack.h / 2;
+    const ty = Math.max(H * 0.8, bottom + step * 1.6);
+    if (ty + step * 0.8 < H - 16) {
+      const tg = new Graphics();
+      const n = Math.ceil(W / (step * 2)) - 1;
+      const x0 = (W - n * step * 2) / 2;
+      tg.position.set(x0, ty);
+      tg.scale.set(step / PPM);
+      for (let i = 0; i < n; i++) {
+        const a = i * 2;
+        const hot = i === Math.floor(n / 2);
+        drawMember(tg, 'road', a, 0, a + 2, 0, 0, { glow: false });
+        drawMember(tg, 'beam', a, 0, a + 1, 1, hot ? 0.5 : 0);
+        drawMember(tg, 'beam', a + 1, 1, a + 2, 0, hot ? 0.95 : 0);
+        if (i < n - 1) drawMember(tg, 'beam', a + 1, 1, a + 3, 1, 0);
+      }
+      for (let i = 0; i <= n * 2; i += 2) drawJoint(tg, i, 0, i === 0 || i === n * 2);
+      for (let i = 1; i < n * 2; i += 2) drawJoint(tg, i, 1, false);
+      const d = drawDimension(tg, 0, 0, n * 2 * PPM, 0, PPM * 0.75, INK_DIM, 2.5);
+      this.root.addChild(tg);
+      const lbl = text(`SPAN ${n * 2}.0 M`, font(16, 11), INK_DIM, { spacing: 3 });
+      lbl.position.set(x0 + d.x * tg.scale.x, ty + d.y * tg.scale.y + 4);
+      if (lbl.y + 10 < H - 20) this.root.addChild(lbl);
     }
-    for (let i = 0; i <= n * 2; i++) drawJoint(tg, i, 0, 'blue', false);
 
-    const w = Math.min(560, W - 48);
-    const next = maxOpenLevel();
-    const title = text(this, 0, 0, TITLE, font(84, 34), '#ffffff', { fontStyle: '700', stroke: '#0b2545', strokeThickness: 10 });
-    if (title.width > W - 40) title.setScale((W - 40) / title.width);
-    const sub = text(this, 0, 0, 'Build it cheap. Watch it hold.', font(28, 16), '#ffd23f', { fontStyle: '700' });
-    const stars = text(this, 0, 0, `★ ${totalStars()} / ${MAX_STARS}`, font(26, 16), '#ffffff', { fontStyle: '700' });
-    const play = button(this, 0, 0, `Play level ${Math.min(next, LEVELS.length)}`, () => this.scene.start('Game', { level: Math.min(getSave().next, next) }), { color: 'green', width: w * 0.8, icon: 'i_go', size: 34 });
-    const levels = button(this, 0, 0, 'Levels', () => this.scene.start('Levels'), { color: 'blue', width: w * 0.8, icon: 'i_menuGrid' });
-    const stack = vstack(this, [title, sub, 10, stars, play, levels], { gap: 18 });
-    stack.setPosition(W / 2, H * 0.42);
-    // the truss sits under the buttons (its top chord is one grid step above
-    // its deck), never through them
-    const bottom = stack.y + stack.height / 2;
-    tg.setPosition(0, Math.max(H * 0.78, bottom + step + 20));
-    if (tg.y > H - 8) tg.setVisible(false);
     const B = layout.btn;
-    soundButton(this, W - 8 - B / 2, 8 + B / 2, B, () => this.toast());
-    iconButton(this, W - 16 - B * 1.5, 8 + B / 2, 'i_question', () => this.settings(), { size: B });
-  }
-
-  toast() {}
-
-  settings() {
-    const w = Math.min(520, layout.W - 48);
-    const layer = this.add.container(0, 0);
-    const bl = blocker(this);
-    const rows = [text(this, 0, 0, 'Settings', font(40, 21), '#2d3142', { fontStyle: '700' }), ...settingsRows(this, w - 40, { onChange: () => {} })];
-    rows.push(text(this, 0, 0, 'Physics bridge puzzle. Made with Phaser.\nButtons and icons: Kenney (CC0). Font: Fredoka (OFL).\nSounds and music: made for this game.', font(17, 12.5), '#5a6078', { align: 'center' }));
-    rows.push(button(this, 0, 0, 'Close', () => this.build(), { color: 'green', width: w - 40 }));
-    const c = card(this, vstack(this, rows, { gap: 14 }), { minW: w, scroll: true });
-    layer.add([bl, c]);
+    this.soundBtn = soundButton(() => {});
+    this.soundBtn.position.set(W - 24 - B / 2, 24 + B / 2);
+    const help = iconButton('question', () => openOverlay('settings', { level: 1 }));
+    help.position.set(W - 32 - B * 1.5, 24 + B / 2);
+    this.root.addChild(this.soundBtn, help);
   }
 }

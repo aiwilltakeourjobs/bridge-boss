@@ -28,7 +28,7 @@ export default defineConfig({
     outDir: path.join(HERE, 'dist'),
     emptyOutDir: true,
     assetsDir: 'bundle', // Vite's JS/CSS go to dist/bundle/, your files stay in dist/assets/
-    chunkSizeWarningLimit: 2048, // Phaser alone is ~1.2 MB minified; that's expected
+    chunkSizeWarningLimit: 2048,
     sourcemap: false,
   },
 });
