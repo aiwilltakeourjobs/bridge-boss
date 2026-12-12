@@ -115,12 +115,14 @@ export class OverlayScene extends Phaser.Scene {
       const levels = button(this, 0, 0, 'Levels', () => this.goTo('Levels', {}), { color: 'grey', width: (w - 56) / 2 });
       rows.push(next, [improve, levels]);
     } else {
-      const title = r.win ? 'Over budget!' : r.reason === 'stuck' ? 'Stuck!' : r.reason === 'flipped' ? 'Flipped over!' : 'Bridge collapsed!';
+      // a snap anywhere means the bridge failed, whatever the vehicle did next
+      const reason = !r.win && g.lastFirstBreak ? 'fell' : r.reason;
+      const title = r.win ? 'Over budget!' : reason === 'stuck' ? 'Stuck!' : reason === 'flipped' ? 'Flipped over!' : 'Bridge collapsed!';
       rows.push(text(this, 0, 0, title, font(50, 24), '#e2434b', { fontStyle: '700' }));
       const why = r.win
         ? `It held, but it cost $${r.cost}.\nThe budget is $${L.budget}.`
-        : r.reason === 'stuck' ? 'A vehicle couldn’t get across.\nIs the road too steep, or does it have a gap?'
-          : r.reason === 'flipped' ? 'The road twisted too much.\nKeep the deck smooth and level.'
+        : reason === 'stuck' ? 'A vehicle couldn’t get across.\nIs the road too steep, or does it have a gap?'
+          : reason === 'flipped' ? 'The road twisted too much.\nKeep the deck smooth and level.'
             : 'Red cross = it broke there.\nAdd triangles, ropes or stronger material.';
       rows.push(text(this, 0, 0, why, font(23, 15), '#5a6078', { align: 'center', wordWrap: { width: w - 40 } }));
       const fix = button(this, 0, 0, 'Fix it', () => this.close(() => g.stop()), { color: 'green', width: w - 40, icon: 'i_return' });

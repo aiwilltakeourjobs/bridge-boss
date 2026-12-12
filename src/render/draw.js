@@ -97,6 +97,22 @@ export function drawTerrain(g, level, look) {
     [...lines[1], [lines[1][lines[1].length - 1][0], floor], [lines[1][0][0], floor]],
   ];
   const day = look === 'day';
+  // the far wall of the gorge, behind everything in the gap
+  if (day) {
+    const lx = lines[0][lines[0].length - 1][0], rx = lines[1][0][0];
+    const top = Math.min(lines[0][lines[0].length - 1][1], lines[1][0][1]) - 0.5;
+    g.fillStyle(0xc49a6c, 1);
+    g.beginPath();
+    g.moveTo(X(lx), Y(level.water - 2));
+    g.lineTo(X(lx), Y(top));
+    for (let x = lx + 0.5; x < rx; x += 0.5) g.lineTo(X(x), Y(top - 0.35 - 0.3 * Math.abs(Math.sin(x * 1.7))));
+    g.lineTo(X(rx), Y(top));
+    g.lineTo(X(rx), Y(level.water - 2));
+    g.closePath();
+    g.fillPath();
+    g.fillStyle(0xb08560, 1);
+    for (let y = top - 1.6; y > level.water; y -= 1.4) g.fillRect(X(lx), Y(y), X(rx - lx), 5);
+  }
   // pillars under anchors that float above the ground (stone towers behind the road)
   for (const [ax, ay] of level.anchors) {
     const top = surfaceAt(lines, ax);

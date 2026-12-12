@@ -73,6 +73,9 @@ test('every level has a reference bridge that passes and earns 3 stars', () => {
     const r = runTest(L, b);
     assert.equal(r.result, 'win', `level ${L.n} (${L.name}): reference ${r.result} (${r.reason}) at ${r.time.toFixed(1)} s`);
     assert.equal(r.breaks, 0, `level ${L.n}: reference passes but something snapped`);
+    // fair, not hair-trigger: the reference has some margin everywhere
+    assert.ok(r.peak <= 0.9, `level ${L.n}: reference peaks at ${r.peak.toFixed(2)} of a member's limit`);
+    assert.equal(L.hint, L.ref, `level ${L.n}: the hint must show the 3-star reference`);
   }
 });
 
@@ -81,6 +84,11 @@ test('an empty bridge always fails (no level is free)', () => {
     const r = runTest(L, { members: [], balloons: [] }, { maxSeconds: 25 });
     assert.equal(r.result, 'fail', `level ${L.n} can be passed with nothing`);
   }
+});
+
+test('there are 40 levels, in five places of eight', () => {
+  assert.equal(LEVELS.length, 40);
+  for (let p = 0; p < 5; p++) assert.equal(LEVELS.filter((l) => l.place === p).length, 8);
 });
 
 test('levels only use known materials and stay buildable', () => {

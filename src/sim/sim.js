@@ -26,6 +26,11 @@ const DAMP = 1 - 0.35 * H; // light air damping per substep
 const VEHICLE_ALPHA = 2e-8; // vehicle body links: stiff with a little give
 const SUSPENSION_ALPHA = 2.5e-6; // roof to wheel: soft, gives a bounce
 const STUCK_SECONDS = 4;
+const TYRE_STIFFNESS = 170; // N/m per kg of vehicle: a car's tyre gives ~3 cm under its weight
+const TYRE_DAMPING = 0.25;
+const MEMBER_DAMPING = 0.12;
+const FORCE_SMOOTH = 0.5; // weight of the previous tick in a member's force // share of the relative axial velocity removed per substep
+const SETTLE_TICKS = 60; // the bridge settles under its own weight before the clock starts
 export const MAX_SECONDS = 70;
 
 const key = (x, y) => `${x},${y}`;
@@ -128,6 +133,8 @@ export function createWorld(level, bridge) {
     for (let i = 0; i < line.length - 1; i++) W.statics.push([line[i][0], line[i][1], line[i + 1][0], line[i + 1][1]]);
   }
 
+  settle(W);
+
   // --- vehicles: a queue on the left bank, the first one's front wheel at level.start ----
   let front = level.start;
   for (const spec of level.vehicles) {
@@ -147,11 +154,32 @@ export function createWorld(level, bridge) {
     link(wr, tr, SUSPENSION_ALPHA); link(wf, tf, SUSPENSION_ALPHA);
     const veh = { type: spec, spec: v, nodes: [wr, wf, tr, tf], best: rearX, bestAt: 0, done: false, fallen: false, wheelAngle: 0 };
     W.vehicles.push(veh);
-    W.wheels.push({ node: wr, r: v.wheel, veh, contact: false, nx: 0, ny: 1, seg: -1, s: 0 });
-    W.wheels.push({ node: wf, r: v.wheel, veh, contact: false, nx: 0, ny: 1, seg: -1, s: 0 });
+    const tyre = 1 / (v.mass * TYRE_STIFFNESS) / H2; // a soft tyre spreads bumps over a few substeps
+    W.wheels.push({ node: wr, r: v.wheel, veh, contact: false, nx: 0, ny: 1, seg: -1, s: 0, alpha: tyre });
+    W.wheels.push({ node: wf, r: v.wheel, veh, contact: false, nx: 0, ny: 1, seg: -1, s: 0, alpha: tyre });
     front = rearX - v.wheel - 0.4 - v.gap - (bodyLength(v) - v.wheelbase) / 2;
   }
   return W;
+}
+
+/**
+ * Let the bridge sag into place under its own weight, heavily damped, before anything moves:
+ * a test starts from rest instead of from the drawn (weightless) shape. Nothing breaks
+ * here; a bridge too weak for its own weight breaks on the first real tick instead.
+ */
+function settle(W) {
+  if (!W.members.length) return;
+  const keep = W.members.map((m) => m.damp);
+  for (const m of W.members) m.damp = 0.5;
+  for (let t = 0; t < SETTLE_TICKS; t++) {
+    for (const m of W.members) m.fsum = 0;
+    for (let s = 0; s < SUB; s++) {
+      substep(W);
+      for (let i = 0; i < W.n; i++) { W.vx[i] *= 0.99; W.vy[i] *= 0.99; } // about critical for the slow modes
+    }
+  }
+  W.members.forEach((m, i) => { m.damp = keep[i]; m.force = m.fsum / SUB; m.fsum = 0; });
+  for (let i = 0; i < W.n; i++) { W.vx[i] = 0; W.vy[i] = 0; W.px[i] = W.x[i]; W.py[i] = W.y[i]; }
 }
 
 function dist(W, a, b) {
@@ -171,8 +199,8 @@ function addMember(W, a, b, mat, half, id = '') {
   W.members.push({
     a, b, mat, rest, half, id,
     alpha: (M.compliance * rest) / H2,
-    road: !!M.road, rope: !!M.rope, spring: !!M.spring,
-    fsum: 0, force: 0, stress: 0, broken: false,
+    road: !!M.road, rope: !!M.rope, spring: !!M.spring, damp: M.damping ?? MEMBER_DAMPING,
+    fsum: 0, force: 0, stress: 0, broken: false, csum: 0, wheel: 0, wheelLoad: M.wheelLoad || Infinity,
   });
 }
 
@@ -196,7 +224,7 @@ function recomputeMasses(W) {
 /** Advance one tick (1/60 s). Sets W.result to 'win' or 'fail' when the run is decided. */
 export function stepWorld(W) {
   W.events.length = 0;
-  for (const m of W.members) m.fsum = 0;
+  for (const m of W.members) { m.fsum = 0; m.csum = 0; }
   for (let s = 0; s < SUB; s++) substep(W);
 
   // forces, stress, breaking (decided on the tick's average force, so one hard bump is felt
@@ -206,9 +234,14 @@ export function stepWorld(W) {
     const m = W.members[i];
     if (m.broken) continue;
     const M = MATERIALS[m.mat];
-    m.force = m.fsum / SUB; // > 0 tension, < 0 compression
+    // > 0 tension, < 0 compression; smoothed over a few ticks so a sustained load breaks a
+    // member but a one-tick knock does not
+    m.force = m.force * FORCE_SMOOTH + (m.fsum / SUB) * (1 - FORCE_SMOOTH);
     m.stress = m.force >= 0 ? m.force / M.tension : -m.force / M.compression;
     if (m.rope && m.force <= 0) m.stress = 0;
+    // wheel load on a deck member (smoothed the same way)
+    m.wheel = m.wheel * FORCE_SMOOTH + (m.csum / SUB) * (1 - FORCE_SMOOTH);
+    if (m.wheel / m.wheelLoad > m.stress) m.stress = m.wheel / m.wheelLoad;
     if (m.stress > 1) breaking.push(i);
   }
   for (const i of breaking) breakMember(W, i);
@@ -269,20 +302,42 @@ function substep(W) {
     vx[i] = ((x[i] - px[i]) / H) * DAMP;
     vy[i] = ((y[i] - py[i]) / H) * DAMP;
   }
-  // spring damping (along the spring)
+  // axial damping on every member (springs damp more): kills the ringing a stiff truss
+  // would otherwise keep up, so forces read like a real bridge's and not like a bell's
   for (const m of ms) {
-    if (!m.spring || m.broken) continue;
+    if (m.broken) continue;
     const a = m.a, b = m.b;
     const wsum = w[a] + w[b];
     if (wsum === 0) continue;
     const dx = x[b] - x[a], dy = y[b] - y[a];
     const len = Math.sqrt(dx * dx + dy * dy);
     if (len < 1e-9) continue;
+    if (m.rope && len < m.rest) continue; // a slack rope doesn't damp anything
     const nx = dx / len, ny = dy / len;
     const rel = (vx[b] - vx[a]) * nx + (vy[b] - vy[a]) * ny;
-    const j = (rel * MATERIALS.spring.damping) / wsum;
+    const j = (rel * m.damp) / wsum;
     vx[a] += nx * j * w[a]; vy[a] += ny * j * w[a];
     vx[b] -= nx * j * w[b]; vy[b] -= ny * j * w[b];
+  }
+  // tyre damping: soak up the bounce along the contact normal
+  for (const wh of W.wheels) {
+    if (!wh.contact) continue;
+    const i = wh.node;
+    let svx = 0, svy = 0, wa = 0, wb = 0, m = null;
+    if (wh.seg >= 0) {
+      m = W.members[wh.seg];
+      svx = vx[m.a] * (1 - wh.s) + vx[m.b] * wh.s;
+      svy = vy[m.a] * (1 - wh.s) + vy[m.b] * wh.s;
+      wa = w[m.a] * (1 - wh.s); wb = w[m.b] * wh.s;
+    }
+    const rel = (vx[i] - svx) * wh.nx + (vy[i] - svy) * wh.ny;
+    const wsum = w[i] + wa * (1 - wh.s) + wb * wh.s;
+    const j = (rel * TYRE_DAMPING) / wsum;
+    vx[i] -= wh.nx * j * w[i]; vy[i] -= wh.ny * j * w[i];
+    if (m) {
+      vx[m.a] += wh.nx * j * wa; vy[m.a] += wh.ny * j * wa;
+      vx[m.b] += wh.nx * j * wb; vy[m.b] += wh.ny * j * wb;
+    }
   }
   // drive: wheels in contact push the vehicle along the surface, and the surface back
   for (const wh of W.wheels) {
@@ -336,10 +391,11 @@ function collideWheel(W, wh) {
     const wa = w[a] * (1 - s), wb = w[b] * s;
     const wsum = w[i] + wa * (1 - s) + wb * s;
     if (wsum === 0) continue;
-    const lam = pen / wsum;
+    const lam = pen / (wsum + wh.alpha);
     x[i] += nx * w[i] * lam; y[i] += ny * w[i] * lam;
     x[a] -= nx * wa * lam; y[a] -= ny * wa * lam;
     x[b] -= nx * wb * lam; y[b] -= ny * wb * lam;
+    m.csum += lam / H2;
     if (ny > 0.2 && pen > deepest - 1e-6) {
       deepest = pen; wh.contact = true; wh.nx = nx; wh.ny = ny; wh.seg = k; wh.s = s;
     }
@@ -358,7 +414,8 @@ function collideWheel(W, wh) {
     let nx, ny;
     if (d > 1e-9) { nx = dx / d; ny = dy / d; } else { const L = Math.sqrt(ll); nx = -ey / L; ny = ex / L; }
     const pen = r - d;
-    x[i] += nx * pen; y[i] += ny * pen;
+    const lam = pen / (w[i] + wh.alpha);
+    x[i] += nx * w[i] * lam; y[i] += ny * w[i] * lam;
     if (ny > 0.2 && pen > deepest - 1e-6) {
       deepest = pen; wh.contact = true; wh.nx = nx; wh.ny = ny; wh.seg = -1;
     }

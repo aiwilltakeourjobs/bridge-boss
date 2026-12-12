@@ -93,7 +93,13 @@ export class HudScene extends Phaser.Scene {
     const stopW = Math.max(tap(220 * u), 200);
     const stop = this.bigButton(12 + stopW / 2, by + bh / 2, stopW, cellH - 10, 'Edit bridge', 'i_stop', 0x3d74b3, () => g.stop());
     this.testTools.add(stop);
-    this.runLabel = text(this, W / 2 + stopW / 2, by + bh / 2, '', font(22 * u, 15), '#dbe9ff').setOrigin(0.5);
+    const fastW = Math.max(tap(170 * u), 150);
+    this.fastBtn = this.bigButton(W - 12 - fastW / 2, by + bh / 2, fastW, cellH - 10, 'Fast', 'i_go', 0x16365e, () => {
+      g.fast = !g.fast;
+      this.refresh();
+    });
+    this.testTools.add(this.fastBtn);
+    this.runLabel = text(this, (12 + stopW + W - 12 - fastW) / 2, by + bh / 2, '', font(22 * u, 15), '#dbe9ff').setOrigin(0.5);
     this.testTools.add(this.runLabel);
 
     // toast + tip line (just under the top bar)
@@ -223,6 +229,8 @@ export class HudScene extends Phaser.Scene {
     const t = text(this, 16 * u, -2, label, font(32 * u, 18), '#ffffff', { fontStyle: '700' });
     const ic = this.add.image(t.x - t.width / 2 - 22 * u, -2, icon).setDisplaySize(30 * u, 30 * u);
     c.add([bg, t, ic]);
+    c.label = t;
+    c.bg = bg;
     const hit = this.add.rectangle(0, 0, w, h, 0, 0).setInteractive({ useHandCursor: true });
     c.add(hit);
     hit.on('pointerdown', () => c.setScale(0.95));
@@ -253,7 +261,11 @@ export class HudScene extends Phaser.Scene {
     if (build && g.model.members.length && this.n <= 3 && !g.testedOnce) {
       this.goPulse = this.tweens.add({ targets: this.goBtn, scale: 1.07, duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     }
-    if (!build) this.runLabel.setText(g.replaying ? 'Replay (slow motion)' : '');
+    if (!build) {
+      this.runLabel.setText(g.replaying ? 'Slow-mo replay' : '');
+      this.fastBtn.label.setText(g.fast ? 'Fast \u00d72' : 'Fast');
+      this.fastBtn.bg.setAlpha(g.fast ? 1 : 0.7);
+    }
     this.soundBtn?.sync();
   }
 

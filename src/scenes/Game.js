@@ -511,6 +511,7 @@ export class GameScene extends Phaser.Scene {
     let speed = 1;
     if (this.t < this.slowUntil) speed = 0.3;
     if (W.time >= this.slowFrom) speed = 0.3;
+    if (speed === 1 && this.fast) speed = 2;
     this.speed = speed;
     this.acc += dt * speed;
     let steps = 0;
