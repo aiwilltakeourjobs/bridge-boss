@@ -11,23 +11,23 @@ export const REFS = {
   3: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; rope -1,3 2,0; rope 5,4 4,0; rope 5,4 6,0; rope 11,3 8,0',
   // $1350, peak 0.42
   4: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; beam 0,0 1,1; beam 1,1 2,0; beam 1,1 3,1; beam 2,0 3,1; beam 3,1 4,0; beam 3,1 5,1; beam 4,0 5,1; beam 5,1 6,0',
-  // $1840, peak 0.68
-  5: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; beam 0,0 1,1; beam 1,1 2,0; beam 1,1 3,1; beam 2,0 3,1; beam 3,1 4,0; beam 3,1 5,1; beam 4,0 5,1; beam 5,1 6,0; beam 5,1 7,1; beam 6,0 7,1; beam 7,1 8,0',
+  // $1430, peak 0.42 (from design)
+  5: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; beam 4,-2 3,-1; beam 4,-2 5,-1; beam 4,-2 4,0; beam 3,-1 2,0; beam 3,-1 4,0; beam 5,-1 4,0; beam 5,-1 6,0',
   // $2260, peak 0.48
   6: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; beam 0,0 1,-1; beam 1,-1 2,0; beam 2,0 3,-1; beam 3,-1 4,0; beam 3,-1 5,-1; beam 4,0 5,-1; beam 5,-1 6,0; beam 5,-1 7,-1; beam 6,0 7,-1; beam 7,-1 8,0; beam 8,0 9,-1; beam 9,-1 10,0; beam 0,-2 1,-1; beam 10,-2 9,-1',
   // $1690, peak 0.42
   7: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; rope -1,4 2,0; rope -1,4 4,0; rope 11,4 6,0; rope 11,4 8,0',
-  // $2700, peak 0.43
-  8: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; road 10,0 12,0; beam 0,0 1,1; beam 1,1 2,0; beam 1,1 3,1; beam 2,0 3,1; beam 3,1 4,0; beam 3,1 5,1; beam 4,0 5,1; beam 5,1 6,0; beam 6,0 7,1; beam 7,1 8,0; beam 7,1 9,1; beam 8,0 9,1; beam 9,1 10,0; beam 9,1 11,1; beam 10,0 11,1; beam 11,1 12,0',
-  // $2185, peak 0.51
-  9: 'road 0,2 2,1; road 2,1 4,0; road 4,0 6,-1; road 6,-1 8,-2; beam 1,3 0,2; beam 1,3 2,1; beam 1,3 3,2; beam 3,2 2,1; beam 3,2 4,0; beam 3,2 5,1; beam 5,1 4,0; beam 5,1 6,-1; beam 5,1 7,0; beam 7,0 6,-1; beam 7,0 8,-2',
-  // $2065, peak 0.82
-  10: 'road 0,-1 2,0; road 2,0 4,0; road 4,0 6,1; road 6,1 8,1; beam 3,1 2,0; beam 3,1 4,0; beam 3,1 5,2; beam 5,2 4,0; beam 5,2 6,1; beam 1,-1 0,-1; beam 1,-1 3,-1; beam 3,-1 2,0; beam 3,-1 5,0; beam 5,0 7,0; beam 7,0 6,1; beam 7,0 8,1',
-  // $4020, peak 0.82
+  // $3210, peak 0.87 (from design)
+  8: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; road 10,0 12,0; beam 0,0 1,1; beam 1,1 2,0; beam 1,1 3,1; beam 2,0 3,1; beam 3,1 4,0; beam 3,1 5,1; beam 4,0 5,1; beam 5,1 6,0; beam 5,1 7,1; beam 7,1 8,0; beam 7,1 9,1; beam 8,0 9,1; beam 9,1 10,0; beam 12,-2 11,-1; beam 12,-2 10,-1; beam 11,-1 10,0; beam 11,-1 12,0; beam 10,-1 10,0; beam 10,-1 8,-1; beam 8,-1 6,0; beam 8,-1 8,0',
+  // $1555, peak 0.50 (from design)
+  9: 'road 0,2 2,1; road 2,1 4,0; road 4,0 6,-1; road 6,-1 8,-2; beam 4,-2 4,0; beam 4,-2 3,-1; beam 4,-2 5,-1; beam 3,-1 2,1; beam 3,-1 4,0; beam 5,-1 6,-1; beam 5,-1 4,0',
+  // $1690, peak 0.75 (from design)
+  10: 'road 0,-1 2,0; road 2,0 4,0; road 4,0 6,1; road 6,1 8,1; beam 3,1 2,0; beam 3,1 4,0; beam 3,1 5,2; beam 5,2 4,0; beam 5,2 7,2; beam 7,2 6,1; beam 7,2 8,1; rope -1,2 2,0',
+  // $4020, peak 0.82 (from design)
   11: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; road 10,0 12,0; beam 0,0 1,1; beam 1,1 2,0; steel 1,1 3,1; beam 2,0 3,1; beam 3,1 4,0; steel 3,1 5,1; beam 4,0 5,1; beam 5,1 6,0; steel 5,1 7,1; beam 6,0 7,1; beam 7,1 8,0; steel 7,1 9,1; beam 8,0 9,1; beam 9,1 10,0; steel 9,1 11,1; beam 10,0 11,1; beam 11,1 12,0',
-  // $2770, peak 0.84
-  12: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; road 10,0 12,0; beam 4,-1 6,-1; beam 6,-1 8,-1; beam 1,-1 0,0; beam 1,-1 2,0; beam 1,-1 0,-3; beam 4,-1 2,0; beam 4,-1 4,0; beam 6,-1 4,0; beam 6,-1 6,0; beam 6,-1 8,0; beam 8,-1 8,0; beam 8,-1 10,0; beam 11,-1 10,0; beam 11,-1 12,0; beam 11,-1 12,-3',
-  // $3170, peak 0.57
+  // $2725, peak 0.87 (from steel h-1)
+  12: 'road 0,0 2,0; beam 0,0 1,-1; beam 1,-1 2,0; beam 1,-1 3,-1; road 2,0 4,0; beam 2,0 3,-1; beam 3,-1 4,0; steel 3,-1 5,-1; road 4,0 6,0; beam 5,-1 6,0; steel 5,-1 7,-1; road 6,0 8,0; beam 6,0 7,-1; beam 7,-1 8,0; beam 7,-1 9,-1; road 8,0 10,0; beam 8,0 9,-1; beam 9,-1 10,0',
+  // $3170, peak 0.57 (from design)
   13: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; road 10,0 12,0; road 12,0 14,0; beam 0,0 1,1; beam 1,1 2,0; beam 1,1 3,1; beam 2,0 3,1; beam 3,1 4,0; beam 3,1 5,1; beam 4,0 5,1; beam 5,1 6,0; beam 8,0 9,1; beam 9,1 10,0; beam 9,1 11,1; beam 10,0 11,1; beam 11,1 12,0; beam 11,1 13,1; beam 12,0 13,1; beam 13,1 14,0; beam 7,-2 6,0; beam 7,-2 8,0',
   // $2070, peak 0.47
   14: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; road 10,0 12,0; rope 6,5 2,0; rope 6,5 4,0; rope 6,5 6,0; rope 6,5 8,0; rope 6,5 10,0',
@@ -35,14 +35,14 @@ export const REFS = {
   15: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; road 10,0 12,0; rope -1,4 2,0; rope -1,4 4,0; rope 13,4 8,0; rope 13,4 10,0; beam 4,0 5,1; beam 5,1 6,0; beam 5,1 7,1; beam 6,0 7,1; beam 7,1 8,0',
   // $3520, peak 0.47
   16: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; road 10,0 12,0; road 12,0 14,0; road 14,0 16,0; beam 5,-2 4,0; beam 5,-2 6,0; beam 11,-2 10,0; beam 11,-2 12,0; beam 0,0 1,1; beam 1,1 2,0; beam 1,1 3,1; beam 2,0 3,1; beam 3,1 4,0; beam 6,0 7,1; beam 7,1 8,0; beam 7,1 9,1; beam 8,0 9,1; beam 9,1 10,0; beam 12,0 13,1; beam 13,1 14,0; beam 13,1 15,1; beam 14,0 15,1; beam 15,1 16,0',
-  // $4520, peak 0.67
-  17: 'deck 0,0 2,0; deck 2,0 4,0; deck 4,0 6,0; deck 6,0 8,0; steel 0,0 1,1; steel 1,1 2,0; steel 1,1 3,1; beam 2,0 3,1; beam 3,1 4,0; steel 3,1 5,1; beam 4,0 5,1; beam 5,1 6,0; steel 5,1 7,1; steel 6,0 7,1; steel 7,1 8,0',
+  // $4350, peak 0.82 (from steel h-1)
+  17: 'deck 0,0 2,0; steel 0,0 1,-1; steel 1,-1 2,0; steel 1,-1 3,-1; deck 2,0 4,0; beam 3,-1 4,0; steel 3,-1 5,-1; deck 4,0 6,0; beam 4,0 5,-1; steel 5,-1 7,-1; deck 6,0 8,0; steel 6,0 7,-1; steel 7,-1 8,0',
   // $1690, peak 0.84
   18: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; rope -1,4 2,0; rope -1,4 4,0; rope 11,4 6,0; rope 11,4 8,0',
-  // $8160, peak 0.77
-  19: 'deck 0,0 2,0; deck 2,0 4,0; deck 4,0 6,0; deck 6,0 8,0; deck 8,0 10,0; deck 10,0 12,0; steel 0,0 1,2; steel 1,2 2,0; steel 1,2 3,2; steel 2,0 3,2; beam 3,2 4,0; steel 3,2 5,2; beam 4,0 5,2; beam 5,2 6,0; steel 5,2 7,2; beam 6,0 7,2; beam 7,2 8,0; steel 7,2 9,2; beam 8,0 9,2; steel 9,2 10,0; steel 9,2 11,2; steel 10,0 11,2; steel 11,2 12,0',
-  // $8090, peak 0.47
-  20: 'deck 0,0 2,0; deck 2,0 4,0; deck 4,0 6,0; deck 6,0 8,0; deck 8,0 10,0; steel 0,0 1,2; steel 1,2 2,0; steel 1,2 3,2; steel 2,0 3,2; steel 3,2 4,0; steel 3,2 5,2; steel 4,0 5,2; steel 5,2 6,0; steel 5,2 7,2; steel 6,0 7,2; steel 7,2 8,0; steel 7,2 9,2; steel 8,0 9,2; steel 9,2 10,0',
+  // $7130, peak 0.87 (from steel h-1)
+  19: 'deck 0,0 2,0; steel 0,0 1,-1; steel 1,-1 2,0; steel 1,-1 3,-1; deck 2,0 4,0; steel 2,0 3,-1; steel 3,-1 4,0; steel 3,-1 5,-1; deck 4,0 6,0; beam 5,-1 6,0; steel 5,-1 7,-1; deck 6,0 8,0; beam 6,0 7,-1; steel 7,-1 9,-1; deck 8,0 10,0; steel 8,0 9,-1; steel 9,-1 10,0; steel 9,-1 11,-1; deck 10,0 12,0; steel 10,0 11,-1; steel 11,-1 12,0',
+  // $6335, peak 0.82 (from steel h-1)
+  20: 'deck 0,0 2,0; steel 0,0 1,-1; steel 1,-1 2,0; steel 1,-1 3,-1; deck 2,0 4,0; steel 2,0 3,-1; steel 3,-1 4,0; steel 3,-1 5,-1; deck 4,0 6,0; steel 5,-1 6,0; steel 5,-1 7,-1; deck 6,0 8,0; steel 6,0 7,-1; steel 7,-1 8,0; steel 7,-1 9,-1; deck 8,0 10,0; steel 8,0 9,-1; steel 9,-1 10,0',
   // $6070, peak 0.48
   21: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; road 10,0 12,0; road 12,0 14,0; road 14,0 16,0; cable -1,7 2,0; cable -1,7 4,0; cable -1,7 6,0; cable 17,7 8,0; cable 17,7 10,0; cable 17,7 12,0; cable 17,7 14,0',
   // $5880, peak 0.88
@@ -71,8 +71,8 @@ export const REFS = {
   33: 'road 0,3 2,3; road 2,3 4,3; road 4,3 6,3; road 6,3 8,3; road 8,3 10,3; road 10,3 12,3; road 12,3 14,3; beam 0,0 2,1; beam 4,2 6,2; steel 6,2 8,2; steel 8,2 10,2; beam 12,1 14,0; beam 2,1 2,3; steel 2,1 0,3; beam 4,2 4,3; beam 4,2 2,3; beam 6,2 6,3; beam 6,2 4,3; beam 8,2 8,3; beam 8,2 6,3; beam 10,2 10,3; beam 10,2 12,3; beam 10,2 8,3; beam 12,1 12,3; steel 12,1 14,3',
   // $5540, peak 0.84
   34: 'deck 0,0 2,0; deck 2,0 4,0; deck 4,0 5,0; deck 5,0 6,0; deck 6,0 8,0; deck 8,0 10,0; deck 10,0 11,0; deck 11,0 12,0; deck 12,0 14,0; deck 14,0 16,0; beam 0,0 1,1; beam 1,1 2,0; beam 1,1 3,1; beam 2,0 3,1; beam 3,1 4,0; beam 6,0 7,1; beam 7,1 8,0; beam 7,1 9,1; beam 8,0 9,1; beam 9,1 10,0; beam 12,0 13,1; beam 13,1 14,0; beam 13,1 15,1; beam 14,0 15,1; beam 15,1 16,0',
-  // $8160, peak 0.78
-  35: 'deck 0,0 2,0; deck 2,0 4,0; deck 4,0 6,0; deck 6,0 8,0; deck 8,0 10,0; deck 10,0 12,0; steel 0,0 1,2; steel 1,2 2,0; steel 1,2 3,2; steel 2,0 3,2; beam 3,2 4,0; steel 3,2 5,2; beam 4,0 5,2; beam 5,2 6,0; steel 5,2 7,2; beam 6,0 7,2; beam 7,2 8,0; steel 7,2 9,2; beam 8,0 9,2; steel 9,2 10,0; steel 9,2 11,2; steel 10,0 11,2; steel 11,2 12,0',
+  // $7130, peak 0.87 (from steel h-1)
+  35: 'deck 0,0 2,0; steel 0,0 1,-1; steel 1,-1 2,0; steel 1,-1 3,-1; deck 2,0 4,0; steel 2,0 3,-1; steel 3,-1 4,0; steel 3,-1 5,-1; deck 4,0 6,0; beam 5,-1 6,0; steel 5,-1 7,-1; deck 6,0 8,0; beam 6,0 7,-1; steel 7,-1 9,-1; deck 8,0 10,0; steel 8,0 9,-1; steel 9,-1 10,0; steel 9,-1 11,-1; deck 10,0 12,0; steel 10,0 11,-1; steel 11,-1 12,0',
   // $6150, peak 0.85
   36: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; road 10,0 12,0; road 12,0 14,0; road 14,0 16,0; road 16,0 18,0; cable -1,6 2,0; cable -1,6 4,0; cable -1,6 6,0; cable 19,6 10,0; cable 19,6 12,0; cable 19,6 14,0; cable 19,6 16,0; balloon 8,0',
   // $2945, peak 0.77

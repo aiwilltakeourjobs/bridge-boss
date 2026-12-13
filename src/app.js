@@ -104,6 +104,8 @@ export function go(name, data = {}) {
 export function openOverlay(kind, data = {}) {
   closeOverlay(false);
   app.overlay = new app.overlayClass(kind, data);
+  // the HUD fades behind a card, so its title never shows through (tester round 1)
+  app.layers.hud.alpha = 0.12;
   return app.overlay;
 }
 
@@ -111,6 +113,7 @@ export function closeOverlay(notify = true) {
   const o = app.overlay;
   if (!o) return;
   app.overlay = null;
+  app.layers.hud.alpha = 1;
   o.destroy();
   app.layers.overlay.removeChildren().forEach((c) => c.destroy({ children: true }));
   if (notify) app.scene?.overlayClosed?.(o);

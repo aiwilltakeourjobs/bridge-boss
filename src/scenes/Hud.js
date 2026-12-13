@@ -86,20 +86,21 @@ export class Hud {
     this.testTools = new Container();
     R.addChild(this.buildTools, this.testTools);
 
-    const cellH = B + 34 * u;
+    const cellH = layout.cellH;
     const tools = [...this.level.materials, 'erase'];
     const goW = Math.max(tap(170 * u), 150);
     const small = Math.round(Math.max(tap(74 * u), B + 14));
-    const actions = [['undo', 'Undo', 'undo'], ['redo', 'Redo', 'redo'], ['hint', 'Hint', 'hint']];
+    const actions = [['undo', 'Undo', 'undo'], ['redo', 'Redo', 'redo'], ['clear', 'Clear', 'trash'], ['hint', 'Hint', 'hint']];
     if (portrait) {
       // row 1: tools across the width; row 2: actions + Go
       const tw = Math.min(tap(118 * u), (W - 16) / tools.length);
       tools.forEach((t, i) => this.toolCell(t, 8 + tw * (i + 0.5) + (W - 16 - tw * tools.length) / 2, by + 8 + cellH / 2, tw - 6, cellH));
       const y2 = by + 14 + cellH * 1.5;
       actions.forEach(([k, l, ic], i) => this.actionCell(k, l, ic, 8 + small * (i + 0.5), y2, small - 6, cellH - 6));
-      this.goCell(W - 8 - goW / 2, y2, goW, cellH - 10);
+      const gw = Math.min(goW, W - 24 - small * actions.length);
+      this.goCell(W - 8 - gw / 2, y2, gw, cellH - 10);
     } else {
-      const right = goW + 3 * small + 24;
+      const right = goW + actions.length * small + 24;
       const tw = Math.min(tap(118 * u), (W - right - 24) / tools.length);
       tools.forEach((t, i) => this.toolCell(t, 12 + tw * (i + 0.5), by + 4 + bh / 2, tw - 6, cellH));
       actions.forEach(([k, l, ic], i) => this.actionCell(k, l, ic, W - right + small * (i + 0.5), by + 4 + bh / 2, small - 6, cellH - 6));
@@ -193,10 +194,12 @@ export class Hud {
       drawMember(sample, key, -0.8, 0, 0.8, 0, 0, { glow: false });
       sample.scale.set(Math.min((w * 0.7) / 102, (h * 0.3) / 30));
     }
-    sample.position.set(0, -h * 0.17);
+    // a short (sideways phone) cell drops the price line; the drag tag shows the price anyway
+    const short = layout.short;
+    sample.position.set(0, -h * (short ? 0.16 : 0.17));
     const t1 = text(name.toUpperCase(), font(Math.round(15 * u), 11.5), INK, { spacing: 1 });
-    t1.position.set(0, h * 0.14);
-    const t2 = text(price, font(Math.round(13 * u), 10.5), INK_DIM, { spacing: 1 });
+    t1.position.set(0, h * (short ? 0.27 : 0.14));
+    const t2 = text(short ? '' : price, font(Math.round(13 * u), 10.5), INK_DIM, { spacing: 1 });
     t2.position.set(0, h * 0.34);
     fitWidth(t1, w - 8);
     fitWidth(t2, w - 8);
@@ -228,6 +231,7 @@ export class Hud {
       if (key === 'undo') this.g.undo();
       else if (key === 'redo') this.g.redo();
       else if (key === 'hint') this.openHint();
+      else if (key === 'clear') this.clearPress();
     });
     this.buildTools.addChild(c);
     this.actions[key] = c;
@@ -254,7 +258,7 @@ export class Hud {
     for (const c of this.cells) c.sync();
     this.actions.undo.setEnabled(g.model.canUndo());
     this.actions.redo.setEnabled(g.model.canRedo());
-    this.actions.hint.setEnabled(!getSave().hints[this.n]);
+    this.actions.clear.setEnabled(g.model.members.length > 0 || g.model.balloons.length > 0);
     if (this.goPulse) { this.goPulse.stop(); this.goPulse = null; this.goBtn.scale.set(1); }
     // Go pulses when a bridge reaches across and nothing has been tested yet
     if (build && g.model.members.length && this.n <= 3 && !g.testedOnce) {
@@ -298,14 +302,14 @@ export class Hud {
     if (this.tipC?.alpha) tween(this.tipC, { alpha: 0 }, { duration: 250 });
   }
 
-  toast(msg) {
+  toast(msg, ms = 1800) {
     const c = this.toastC;
     if (!c) return;
     killTweensOf(c);
     this.tipC.alpha = 0;
     this.strip(c, msg, PAPER_DEEP, INK);
     c.alpha = 1;
-    tween(c, { alpha: 0 }, { delay: 1800, duration: 400 });
+    tween(c, { alpha: 0 }, { delay: ms, duration: 400 });
   }
 
   // ---------------------------------------------------------------- overlays
@@ -315,8 +319,22 @@ export class Hud {
   }
 
   openHint() {
-    if (getSave().hints[this.n] || app.overlay) return;
+    if (app.overlay) return;
+    // unlocked on this level (free or by an ad): every press shows one more nudge
+    if (getSave().hints[this.n]) return this.g.showHint();
     openOverlay('hint', { level: this.n });
+  }
+
+  /** Clear: a second tap within 2.5 s removes the whole bridge (Undo brings it back). */
+  clearPress() {
+    const now = performance.now();
+    if (this.clearArmed && now - this.clearArmed < 2500) {
+      this.clearArmed = 0;
+      this.g.clearAll();
+      return;
+    }
+    this.clearArmed = now;
+    this.toast('Tap Clear again to remove the whole bridge');
   }
 
   /** The level's intro card (a new material), once per save. */

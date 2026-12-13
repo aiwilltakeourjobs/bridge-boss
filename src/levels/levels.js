@@ -74,12 +74,13 @@ const RAW = [
   {
     name: 'Triangles', place: 0, gap: 6, materials: ['road', 'beam'],
     tip: 'No towers here. Triangles of Beams don’t bend.',
-    intro: { key: 'beam', title: 'New: Beam', text: 'A wooden support. It pushes and pulls, and cars drive through it. Triangles make strong bridges.' },
+    intro: { key: 'beam', title: 'New: Beam', text: 'A wooden support. Cars pass through beams: they only drive on planks (the striped road). Put beams in triangles to hold the planks up.' },
     ref: J(deck(0, 6), warren(0, 6, 0, 'beam', 1)),
   },
   {
-    name: 'Long Haul', place: 0, gap: 8, materials: ['road', 'beam'],
-    ref: J(deck(0, 8), warren(0, 8, 0, 'beam', 1)),
+    name: 'Stepping Stone', place: 0, gap: 8, rocks: [rock(4, -2, 0.8)], anchors: [[4, -2]], materials: ['road', 'beam'],
+    tip: 'A rock in the river: prop the road up from it.',
+    ref: J(deck(0, 8), warren(0, 8, 0, 'beam', 1), fan('beam', [4, -2], [3, -1], [5, -1], [4, 0]), fan('beam', [3, -1], [2, 0], [4, 0]), fan('beam', [5, -1], [4, 0], [6, 0])),
   },
   {
     name: 'Underneath', place: 0, gap: 10, anchors: [[0, -2], [10, -2]], materials: ['road', 'beam'],
@@ -91,35 +92,39 @@ const RAW = [
     ref: J(deck(0, 10), fan('rope', [-1, 4], [2, 0], [4, 0]), fan('rope', [11, 4], [6, 0], [8, 0])),
   },
   {
-    name: 'Convoy', place: 0, gap: 12, rocks: [rock(6, 0, 0.9)], anchors: [[6, 0]], vehicles: ['car', 'car'],
+    name: 'Convoy', place: 0, gap: 12, anchors: [[-1, 4], [12, -2]], vehicles: ['car', 'car'],
     materials: ['road', 'rope', 'beam'],
-    ref: J(deck(0, 12), warren(0, 6, 0, 'beam', 1), warren(6, 12, 0, 'beam', 1)),
+    tip: 'A tower on one side, a low ledge on the other. Use both.',
+    ref: J(deck(0, 12), fan('rope', [-1, 4], [2, 0], [4, 0]), warren(0, 12, 0, 'beam', 1), fan('beam', [12, -2], [11, -1], [10, -1]), fan('beam', [11, -1], [10, 0], [12, 0]), fan('beam', [10, -1], [8, 0], [10, 0]), line('beam', [10, -1], [8, -1], [6, 0]), fan('beam', [8, -1], [8, 0])),
   },
 
   // ================================================================ Canyon
   {
-    name: 'Downhill', place: 1, left: 2, right: -2, gap: 8, materials: ['road', 'beam'],
-    tip: 'The banks are at different heights: build a sloping road.',
-    ref: J(line('road', [0, 2], [2, 1], [4, 0], [6, -1], [8, -2]), truss('beam', [[0, 2], [2, 1], [4, 0], [6, -1], [8, -2]], [[1, 3], [3, 2], [5, 1], [7, 0]])),
+    name: 'Downhill', place: 1, left: 2, right: -2, gap: 8, rocks: [rock(4, -2, 0.8)], anchors: [[4, -2]], materials: ['road', 'beam'],
+    tip: 'The banks are at different heights: build a sloping road. The rock can help.',
+    ref: J(line('road', [0, 2], [2, 1], [4, 0], [6, -1], [8, -2]), truss('beam', [[0, 2], [2, 1], [4, 0], [6, -1], [8, -2]], [[1, 3], [3, 2], [5, 1], [7, 0]]), fan('beam', [4, -2], [4, 0], [3, -1], [5, -1]), fan('beam', [3, -1], [2, 1], [4, 0]), fan('beam', [5, -1], [6, -1], [4, 0])),
   },
   {
-    name: 'Uphill', place: 1, left: -1, right: 1, gap: 8, materials: ['road', 'beam'],
-    ref: J(line('road', [0, -1], [2, 0], [4, 0], [6, 1], [8, 1]), truss('beam', [[0, -1], [2, 0], [4, 0], [6, 1], [8, 1]], [[1, 1], [3, 1], [5, 2], [7, 2]])),
+    name: 'Uphill', place: 1, left: -1, right: 1, gap: 8, anchors: [[-1, 2], [9, 4]], materials: ['road', 'rope', 'beam'],
+    tip: 'Towers on both banks: ropes are cheaper than trusses.',
+    ref: J(line('road', [0, -1], [2, 0], [4, 0], [6, 1], [8, 1]), truss('beam', [[0, -1], [2, 0], [4, 0], [6, 1], [8, 1]], [[1, 1], [3, 1], [5, 2], [7, 2]]), fan('rope', [-1, 2], [2, 0], [4, 0]), fan('rope', [9, 4], [4, 0], [6, 1])),
   },
   {
-    name: 'Steel', place: 1, gap: 12, vehicles: ['van'], materials: ['road', 'beam', 'steel'],
+    name: 'Steel', place: 1, gap: 12, vehicles: ['van'], materials: ['road', 'beam', 'steel'], area: { y0: 0, y1: 1 },
+    tip: 'Only 1 m of room above the road. Beams are too weak this flat; steel isn\u2019t.',
     intro: { key: 'steel', title: 'New: Steel', text: 'Four times as strong as a beam and reaches further. Heavier and pricier, so use it where it counts. Here comes a van, heavier than a car.' },
     ref: J(deck(0, 12), warren(0, 12, 0, 'steel', 1)),
   },
   {
-    name: 'Deep Canyon', place: 1, gap: 12, water: -8, anchors: [[0, -3], [12, -3]], vehicles: ['van'], materials: ['road', 'beam', 'steel'],
-    tip: 'Low anchors: an arch underneath can push the road up.',
-    ref: J(deck(0, 12), line('steel', [0, -3], [2, -2], [4, -1], [6, -1], [8, -1], [10, -2], [12, -3]), fan('beam', [2, -2], [2, 0], [1, 0] && [0, 0] && [2, 0]).slice(0, 1), fan('beam', [1, -1], [0, 0], [2, 0], [2, -2], [0, -3]), fan('beam', [4, -1], [2, 0], [4, 0]), fan('beam', [6, -1], [4, 0], [6, 0], [8, 0]), fan('beam', [8, -1], [8, 0], [10, 0]), fan('beam', [11, -1], [10, 0], [12, 0], [10, -2], [12, -3]), fan('beam', [10, -2], [10, 0])),
+    name: 'Deep Canyon', place: 1, gap: 10, water: -8, anchors: [[0, -2], [10, -2]], vehicles: ['van'], materials: ['road', 'beam', 'steel'],
+    tip: 'Low anchors: prop the road from below. A truss on top works too, but costs more.',
+    ref: J(deck(0, 10), line('steel', [0, -2], [2, -1], [4, -1], [6, -1], [8, -1], [10, -2]), fan('beam', [2, -1], [0, 0], [2, 0], [4, 0]), fan('beam', [4, -1], [4, 0], [6, 0]), fan('beam', [6, -1], [6, 0], [8, 0]), fan('beam', [8, -1], [8, 0], [10, 0])),
   },
   {
-    name: 'Pillar', place: 1, gap: 14, rocks: [rock(7, -2, 1)], anchors: [[7, -2]], vehicles: ['van'],
+    name: 'Pillar', place: 1, gap: 14, rocks: [rock(7, -2, 1)], anchors: [[7, -2]], vehicles: ['van', 'van'], area: { y1: 1 },
     materials: ['road', 'beam', 'steel', 'rope'],
-    ref: J(deck(0, 14), warren(0, 6, 0, 'beam', 1), warren(8, 14, 0, 'beam', 1), fan('beam', [7, -2], [6, 0], [8, 0])),
+    tip: 'Two vans and a low ceiling: lean on the pillar, and use steel where it pulls hardest.',
+    ref: J(deck(0, 14), warren(0, 6, 0, 'steel', 1), warren(8, 14, 0, 'steel', 1), fan('steel', [7, -2], [6, 0], [8, 0], [7, 0]), fan('beam', [6, 0], [7, 1]), fan('beam', [7, 1], [8, 0])),
   },
   {
     name: 'Sky Hook', place: 1, gap: 12, anchors: [[6, 5]], vehicles: ['van'], materials: ['road', 'rope', 'steel'],
@@ -227,8 +232,9 @@ const RAW = [
     ref: J(deck(0, 4, 0, 'deck'), line('deck', [4, 0], [5, 0], [6, 0]), deck(6, 10, 0, 'deck'), line('deck', [10, 0], [11, 0], [12, 0]), deck(12, 16, 0, 'deck'), warren(0, 4, 0, 'beam', 1), warren(6, 10, 0, 'beam', 1), warren(12, 16, 0, 'beam', 1)),
   },
   {
-    name: 'Freight', place: 4, gap: 12, vehicles: ['truck', 'truck'], materials: ['road', 'deck', 'beam', 'steel', 'cable'],
-    ref: J(deck(0, 12, 0, 'deck'), warren(0, 12, 0, 'steel', 2)),
+    name: 'Freight', place: 4, gap: 12, water: -8, anchors: [[0, -3], [12, -3]], vehicles: ['truck', 'truck'], materials: ['road', 'deck', 'beam', 'steel', 'cable'],
+    tip: 'Two trucks. Low anchors on the cliff faces: an arch under the road carries weight well.',
+    ref: J(deck(0, 12, 0, 'deck'), line('steel', [0, -3], [1, -2], [3, -1], [5, -1], [7, -1], [9, -1], [11, -2], [12, -3]), fan('steel', [1, -2], [0, 0], [2, 0]), fan('steel', [3, -1], [2, 0], [4, 0]), fan('steel', [5, -1], [4, 0], [6, 0]), fan('steel', [7, -1], [6, 0], [8, 0]), fan('steel', [9, -1], [8, 0], [10, 0]), fan('steel', [11, -2], [10, 0], [12, 0])),
   },
   {
     name: 'Sky Bridge', place: 4, gap: 18, anchors: [[-1, 6], [19, 6]], vehicles: ['car', 'van'], materials: ['road', 'cable', 'beam', 'balloon'],

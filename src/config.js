@@ -7,7 +7,7 @@ export const FONT = ['Drafting', 'Arial', 'sans-serif'];
 
 export const PPM = 64; // world pixels per metre (the camera zoom does the rest)
 export const FIRST_AD_LEVEL = 4; // no midgame ads before this level, and never after a failure
-export const FREE_HINTS_UNTIL = 5; // the blueprint hint is free (no ad) up to this level
+export const FREE_HINTS_UNTIL = 12; // hints are free (no ad) up to this level: the first two places
 
 // ---- palette: blueprint paper, white ink, one cyan accent, amber + red for stress
 export const PAPER = 0x15497f; // the drawing sheet

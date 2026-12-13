@@ -199,7 +199,7 @@ export function drawMember(g, mat, x1, y1, x2, y2, s = 0, opts = {}) {
   if (opts.ghost) {
     // construction lines: thin, dashed, long dash + short dash
     dashed(g, ax, ay, bx, by, M_(0.35), M_(0.14));
-    g.stroke({ width: M_(0.05), color: INK, alpha: alpha });
+    g.stroke({ width: M_(opts.width ?? 0.05), color: opts.color ?? INK, alpha: alpha, cap: 'round' });
     return;
   }
   const c = stressColor(M.blue, s);
@@ -222,6 +222,10 @@ export function drawMember(g, mat, x1, y1, x2, y2, s = 0, opts = {}) {
       }
     }
     g.stroke({ width: M_(0.05), color: c, alpha, cap: 'butt' });
+    // the drivable surface: a dashed centre line, like a road marking (tester round 1: which
+    // members are road wasn't clear)
+    dashed(g, ax + ux * M_(0.12), ay + uy * M_(0.12), bx, by, M_(0.2), M_(0.16));
+    g.stroke({ width: M_(0.04), color: c, alpha: alpha * 0.85 });
     return;
   }
   if (M.spring) {

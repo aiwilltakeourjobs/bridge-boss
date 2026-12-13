@@ -36,7 +36,8 @@ export const font = (base, css = 14) => Math.ceil(Math.max(base, css / layout.k)
 export function updateLayout(cssW, cssH) {
   const { w: W, h: H } = sizeFor(cssW, cssH);
   const k = Math.min(cssW / W, cssH / H) || 1;
-  Object.assign(layout, { W, H, k, cssW, cssH, portrait: H > W });
+  // short: a phone on its side, where every pixel of height counts
+  Object.assign(layout, { W, H, k, cssW, cssH, portrait: H > W, short: W > H && cssH < 500 });
   layout.ui = Math.min(1.9, Math.max(1, 46 / (56 * k)));
   if (layout.touch && Math.min(W, H) * k >= 700) layout.ui = Math.max(layout.ui, 1.2);
   const u = layout.ui;
@@ -45,7 +46,8 @@ export function updateLayout(cssW, cssH) {
   // top: one row (landscape) or title row + budget row (portrait)
   layout.top = layout.portrait ? Math.round(B + 60 * u + 20) : Math.round(B + 16);
   // bottom toolbar: one row of tools (landscape) or materials row + actions row (portrait)
-  layout.bottom = layout.portrait ? Math.round(2 * (B + 34 * u) + 18) : Math.round(B + 34 * u + 14);
+  layout.bottom = layout.portrait ? Math.round(2 * (B + 34 * u) + 18) : layout.short ? Math.round(B + 14 * u + 12) : Math.round(B + 34 * u + 14);
+  layout.cellH = layout.short ? Math.round(B + 10 * u) : Math.round(B + 34 * u);
   layout.view = { x: 0, y: layout.top, w: W, h: H - layout.top - layout.bottom };
   return layout;
 }

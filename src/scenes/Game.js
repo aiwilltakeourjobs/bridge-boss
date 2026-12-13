@@ -1,22 +1,25 @@
 // Game: the world (camera, terrain, bridge, vehicles) and both modes.
-//   build: drag from a joint to add a member, Erase tool / right-click to remove, pan + zoom.
+//   build: drag from a joint to add a member, Erase tool / right-click to remove; two fingers
+//          (or right/middle mouse drag) move the view, pinch / wheel zoom.
 //   test:  the deterministic sim runs at a fixed 60 Hz tick, drawn every frame.
 // The Hud (toolbar, budget meter) is drawn on top and calls the methods marked "Hud API".
 // The bridge lives in BridgeModel and is saved after every edit, so a reload or a rotation
 // never loses it.
 import { Container, Graphics } from 'pixi.js';
 import cg from '@cg';
-import { PPM, INK, CYAN, RED, AMBER, PAPER_DEEP } from '../config.js';
+import { PPM, INK, INK_DIM, CYAN, RED, AMBER, PAPER_DEEP } from '../config.js';
 import { layout, font } from '../layout.js';
 import { app, openOverlay } from '../app.js';
 import { LEVELS } from '../levels/levels.js';
 import { BridgeModel, memberLength } from '../model/bridge.js';
 import { MATERIALS, memberCost } from '../sim/materials.js';
 import { createWorld, stepWorld, parseBridge, memberId, TICK } from '../sim/sim.js';
+import { weakSpots, keyMembers, overbuilt } from '../hints.js';
+import { VEHICLES } from '../sim/vehicles.js';
 import { X, Y, drawSheet, drawGrid, drawTerrain, drawWater, drawMember, drawJoint, drawBalloon, drawVehicle, drawDimension, Particles } from '../render/draw.js';
 import { getSave, saveBridge } from '../save.js';
 import { sfx, haptic, duckMusic } from '../sound.js';
-import { text, panel } from '../ui.js';
+import { text, panel, fitWidth } from '../ui.js';
 import { after, tween } from '../tween.js';
 import { Hud } from './Hud.js';
 
@@ -36,6 +39,13 @@ export class GameScene {
     this.pan = { x: 0, y: 0 };
     this.t = 0;
     this.particles = new Particles();
+    this.pulses = []; // rings where a member just connected
+    this.flashJoints = 0; // joints flash after a press that missed them
+    this.weak = []; // hint: ids of members that break or work too hard in a test of this bridge
+    this.hintCount = 0; // key members of the 3-star bridge shown so far (one more per Hint)
+    this.over = []; // Improve it: pricey members that carried little load
+    this.runPeaks = new Map(); // member id -> peak stress in the current / last test
+    this.follow = true; // portrait test: the camera follows the lead vehicle
     this.fast = false;
     s.next = this.n;
 
@@ -47,21 +57,26 @@ export class GameScene {
     this.gSheet = add();
     this.gGrid = add();
     this.gTerrain = add();
-    this.gGhost = add();
     this.gBridge = add();
+    this.gHint = add(); // hints and marks draw ON TOP of the build (tester round 1)
     this.gVeh = add();
     this.gWater = add();
     this.gFx = add();
     this.gDrag = add();
+    this.marks = new Container(); // labels of hint / Improve marks (world space, counter-scaled)
+    this.world.addChild(this.marks);
     // screen-space labels (they keep their size whatever the zoom)
     this.labels = new Container();
     this.root.addChild(this.labels);
+    this.convoy = new Container(); // portrait: what is coming across, in the space above the sheet
+    this.root.addChild(this.convoy);
     this.flashG = new Graphics();
     this.root.addChild(this.flashG);
 
     this.computeBounds();
     this.redrawStatic();
     this.applyCamera();
+    this.drawConvoy();
     this.refreshPreview();
     this.setupInput();
 
@@ -89,15 +104,23 @@ export class GameScene {
 
   computeBounds() {
     const L = this.level, a = L.area;
-    // portrait: fit the building area only (vehicles drive in from the edge), so the grid is
-    // as big as the phone allows; landscape has the room to show the first vehicle waiting
-    const tall = layout.portrait;
+    // `bounds` sets the zoom, `panBounds` how far the view can move. Landscape fits the whole
+    // road, vehicles waiting included. Portrait fits the building area tightly, so the grid is
+    // as big as the phone allows, and lets the view pan out to the vehicles: a test run
+    // follows the lead vehicle in from the bank (tester round 1).
+    // A phone on its side (a short view) is tight too, and also fits from just under the
+    // banks rather than the river bed: the view can pan down to the water.
+    const wide = { x0: Math.min(a.x0 - 1, L.start - 4.2), x1: Math.max(a.x1 + 1, L.finish + 0.5) };
+    const short = layout.short; // a phone on its side
+    const tight = layout.portrait || short;
+    const low = Math.min(...L.anchors.map((p) => p[1]));
     this.bounds = {
-      x0: tall ? a.x0 - 0.6 : Math.min(a.x0 - 1, L.start - 4.2),
-      x1: tall ? a.x1 + 0.6 : Math.max(a.x1 + 1, L.finish + 0.5),
-      y0: L.water - 0.7,
-      y1: a.y1 + 0.5,
+      x0: tight ? a.x0 - 0.3 : wide.x0,
+      x1: tight ? a.x1 + 0.3 : wide.x1,
+      y0: short ? Math.max(L.water - 0.5, low - 2.5) : L.water - (tight ? 0.5 : 0.7),
+      y1: a.y1 + (tight ? 0.3 : 0.5),
     };
+    this.panBounds = { x0: Math.min(this.bounds.x0, wide.x0), x1: Math.max(this.bounds.x1, wide.x1), y0: Math.min(this.bounds.y0, L.water - 0.7), y1: this.bounds.y1 };
   }
 
   fitZoom() {
@@ -110,15 +133,24 @@ export class GameScene {
   applyCamera() {
     const b = this.bounds, v = layout.view;
     const z = this.fitZoom() * this.zoomMul;
-    // keep the view centre inside the level
-    const maxX = ((b.x1 - b.x0) * PPM * (1 - 1 / this.zoomMul)) / 2;
-    const maxY = ((b.y1 - b.y0) * PPM * (1 - 1 / this.zoomMul)) / 2 + PPM;
-    this.pan.x = Math.max(-maxX, Math.min(maxX, this.pan.x));
-    this.pan.y = Math.max(-maxY, Math.min(maxY, this.pan.y));
+    // keep the view inside the pan bounds (centred where the view is bigger than them)
+    const pb = this.panBounds || b;
+    const mid = X((b.x0 + b.x1) / 2);
+    const lo = X(pb.x0) + v.w / 2 / z - mid, hi = X(pb.x1) - v.w / 2 / z - mid;
+    this.pan.x = lo > hi ? 0 : Math.max(lo, Math.min(hi, this.pan.x));
+    const midY = Y((b.y0 + b.y1) / 2);
+    const loY = Y(pb.y1) + v.h / 2 / z - midY - PPM, hiY = Y(pb.y0) - v.h / 2 / z - midY + PPM;
+    this.pan.y = loY > hiY ? 0 : Math.max(loY, Math.min(hiY, this.pan.y));
     const cx = X((b.x0 + b.x1) / 2) + this.pan.x, cy = Y((b.y0 + b.y1) / 2) + this.pan.y;
     this.world.scale.set(z);
     this.camX = v.x + v.w / 2 - cx * z;
     this.camY = v.y + v.h / 2 - cy * z;
+    // portrait: sit the sheet on the toolbar; the free strip above holds the convoy card
+    const spare = v.h - (b.y1 - b.y0) * PPM * z;
+    this.topSpace = layout.portrait && spare > 0 ? spare : 0;
+    this.camY += this.topSpace / 2;
+    // labels of marks keep their screen size
+    for (const c of this.marks.children) c.scale.set(1 / z);
     this.world.position.set(this.camX, this.camY);
     this.dirty = true;
   }
@@ -127,7 +159,40 @@ export class GameScene {
     this.computeBounds();
     this.applyCamera();
     this.redrawStatic();
+    this.drawConvoy();
     this.hud?.build();
+  }
+
+  /**
+   * Portrait, building: the vehicles that will cross, drawn large in the free space above the
+   * sheet with their names and weights (tester round 1: the vehicle started off-screen).
+   */
+  drawConvoy() {
+    for (const c of this.convoy.removeChildren()) c.destroy({ children: true });
+    const room = this.topSpace || 0;
+    this.convoy.visible = this.mode === 'build';
+    if (!layout.portrait || room < 200) return;
+    const W = createWorld({ ...this.level }, { members: [], balloons: [] });
+    const g = new Graphics();
+    W.vehicles.forEach((v) => drawVehicle(g, W, v, 0));
+    const b = g.getLocalBounds();
+    const pw = layout.W - 48;
+    const ph = Math.min(room - 40, 300);
+    const counts = {};
+    for (const k of this.level.vehicles) counts[k] = (counts[k] || 0) + 1;
+    const names = Object.entries(counts).map(([k, n]) => `${n > 1 ? n + ' x ' : ''}${VEHICLES[k].name} ${(VEHICLES[k].mass / 1000).toFixed(1)} T`).join(' + ');
+    const t = text(`CROSSING: ${names.toUpperCase()}`, font(20, 13), INK_DIM, { spacing: 2 });
+    const s = Math.min((pw * 0.8) / b.width, (ph - t.height - 40) / b.height, 1.4);
+    g.scale.set(s);
+    g.position.set(-(b.x + b.width / 2) * s, -(b.y + b.height / 2) * s - t.height / 2);
+    // an arrow along the road to show which way they go
+    const a = new Graphics();
+    const ay = (b.y + b.height) * s + g.position.y + 12, ax = (b.width * s) / 2;
+    a.moveTo(-ax, ay).lineTo(ax, ay).moveTo(ax - 16, ay - 9).lineTo(ax, ay).lineTo(ax - 16, ay + 9).stroke({ width: 3, color: INK_DIM, alpha: 0.8 });
+    t.position.set(0, ay + 12 + t.height / 2);
+    fitWidth(t, pw - 20);
+    this.convoy.addChild(g, a, t);
+    this.convoy.position.set(layout.W / 2, layout.view.y + room - ph / 2 - 6);
   }
 
   /** Metres under a point in game px. */
@@ -150,14 +215,7 @@ export class GameScene {
     drawSheet(this.gSheet, this.bounds);
     drawGrid(this.gGrid, this.level, this.mode === 'build');
     drawTerrain(this.gTerrain, this.level);
-    this.drawGhost();
     this.dirty = true;
-  }
-
-  drawGhost() {
-    this.gGhost.clear();
-    if (this.mode !== 'build' || !getSave().hints[this.n]) return;
-    for (const m of parseBridge(this.level.hint).members) drawMember(this.gGhost, m.m, m.x1, m.y1, m.x2, m.y2, 0, { ghost: true, alpha: 0.4 });
   }
 
   // ------------------------------------------------------------ input
@@ -205,6 +263,12 @@ export class GameScene {
     return !!app.overlay;
   }
 
+  // Input rules (tester round 1: a missed drag used to pan the camera):
+  //   build, one finger / left button: drag from the nearest joint (generous radius); a press
+  //     nowhere near a joint does nothing but flash the joints
+  //   two fingers: pinch to zoom and drag to pan, together
+  //   mouse: wheel zooms, right- or middle-drag pans, a right-click (no drag) erases
+  //   test mode: one finger / any button pans (nothing to build)
   onDown(e) {
     // only presses on empty space reach the world (buttons and bars stop propagation)
     if (e.target !== app.root || this.blocked) { this.drag = null; return; }
@@ -212,21 +276,24 @@ export class GameScene {
     this.pointers.set(e.pointerId, p);
     if (this.pointers.size >= 2) {
       const [a, b] = [...this.pointers.values()];
-      this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: this.zoomMul };
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: this.zoomMul, w: this.toWorld(mid) };
       this.cancelDrag();
       return;
     }
     const w = this.toWorld(p);
     const base = { id: e.pointerId, sx: p.x, sy: p.y, moved: false, px: this.pan.x, py: this.pan.y };
-    if (this.mode !== 'build') { this.drag = { ...base, kind: 'pan' }; return; }
-    if (e.button === 2 || this.tool === 'erase') { this.drag = { ...base, kind: 'erase', w }; return; }
+    if (this.mode !== 'build' || e.button === 1) { this.drag = { ...base, kind: 'pan' }; return; }
+    if (e.button === 2) { this.drag = { ...base, kind: 'rpan', w }; return; }
+    if (this.tool === 'erase') { this.drag = { ...base, kind: 'erase', w }; return; }
     if (this.tool === 'balloon') { this.drag = { ...base, kind: 'balloon', w }; return; }
-    const j = this.jointAt(w);
+    const j = this.jointAt(w, e.pointerType === 'mouse' ? 24 : 44);
     if (j) {
       this.drag = { ...base, kind: 'build', j, end: null };
       this.hud?.hideTip();
       haptic(6);
-    } else this.drag = { ...base, kind: 'pan' };
+      this.drawDrag(p);
+    } else this.drag = { ...base, kind: 'miss' };
   }
 
   onMove(e) {
@@ -236,7 +303,12 @@ export class GameScene {
       if (this.pointers.size < 2) return;
       const [a, b] = [...this.pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      this.setZoomMul(this.pinch.z * (d / this.pinch.d), { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      // zoom, then move the camera so the world point first under the fingers stays under them
+      this.zoomMul = Math.max(1, Math.min(4, this.pinch.z * (d / this.pinch.d)));
+      this.follow = false;
+      this.applyCamera();
+      this.placeWorldPointAt(this.pinch.w, mid);
       return;
     }
     const dr = this.drag;
@@ -245,17 +317,50 @@ export class GameScene {
       return;
     }
     if (Math.hypot(p.x - dr.sx, p.y - dr.sy) > 8) dr.moved = true;
-    if (dr.kind === 'pan' && dr.moved) {
+    if ((dr.kind === 'pan' || dr.kind === 'rpan') && dr.moved) {
       const z = this.zoom;
       this.pan.x = dr.px - (p.x - dr.sx) / z;
       this.pan.y = dr.py - (p.y - dr.sy) / z;
+      this.follow = false;
       this.applyCamera();
     } else if (dr.kind === 'build') {
-      const w = this.toWorld(p);
-      dr.end = this.model.snapEnd(dr.j.x, dr.j.y, w.x, w.y, this.tool);
-      if (dr.end && dr.end.x === dr.j.x && dr.end.y === dr.j.y) dr.end = null;
+      dr.end = this.dragTarget(dr.j, this.toWorld(p));
       this.drawDrag(p);
     }
+  }
+
+  /**
+   * Where a member dragged from joint j towards w would end: the nearest grid point, valid or
+   * not (no silent clipping to the material's reach). { x, y, ok, why } or null (on j itself).
+   */
+  dragTarget(j, w) {
+    let x, y;
+    // an existing joint near the finger wins (that's the usual intent: connect to it)
+    const near = this.jointAt(w, layout.touch ? 30 : 20);
+    if (near && !(near.x === j.x && near.y === j.y)) ({ x, y } = near);
+    else {
+      // otherwise the grid point that best keeps the drag's direction: of the four grid points
+      // around the finger, score distance to the finger plus the sideways offset from the
+      // joint-to-finger line, so a slope drawn at 2:1 lands on 2:1 instead of jumping to 1:1
+      const dx = w.x - j.x, dy = w.y - j.y, d = Math.hypot(dx, dy) || 1;
+      let best = Infinity;
+      for (const gx of [Math.floor(w.x), Math.ceil(w.x)]) for (const gy of [Math.floor(w.y), Math.ceil(w.y)]) {
+        const off = Math.abs((gx - j.x) * dy - (gy - j.y) * dx) / d;
+        const sc = Math.hypot(gx - w.x, gy - w.y) + 0.8 * off;
+        if (sc < best) { best = sc; x = gx; y = gy; }
+      }
+    }
+    if (x === j.x && y === j.y) return null;
+    const c = this.model.check(j.x, j.y, x, y, this.tool, true);
+    return { x, y, ok: c.ok, why: c.why };
+  }
+
+  /** Move the camera so world point w (metres) sits under p (game px). */
+  placeWorldPointAt(w, p) {
+    const now = this.toWorld(p);
+    this.pan.x += (w.x - now.x) * PPM;
+    this.pan.y -= (w.y - now.y) * PPM;
+    this.applyCamera();
   }
 
   onUp(e) {
@@ -271,9 +376,15 @@ export class GameScene {
     this.clearDrag();
     if (this.mode !== 'build' || this.blocked) return;
     if (dr.kind === 'build') {
-      if (dr.end) this.addMember(dr.j, dr.end);
+      if (dr.end?.ok) this.addMember(dr.j, dr.end);
+      else if (dr.end) { sfx('error', { volume: 0.5 }); this.hud?.toast(this.whyText(dr.end.why)); }
       else if (!dr.moved) this.hud?.toast(`Drag from a joint to build a ${MATERIALS[this.tool].name.toLowerCase()}`);
-    } else if (dr.kind === 'erase' && !dr.moved) {
+    } else if (dr.kind === 'miss') {
+      if (!dr.moved) this.hud?.toast('Start on a joint: drag from a red or white circle');
+      else this.hud?.toast('Start your drag on a joint. Two fingers move the view.');
+      this.flashJoints = 0.6;
+      this.dirty = true;
+    } else if ((dr.kind === 'erase' || dr.kind === 'rpan') && !dr.moved) {
       this.eraseAt(dr.w);
     } else if (dr.kind === 'balloon' && !dr.moved) {
       const j = this.jointAt(dr.w);
@@ -281,6 +392,7 @@ export class GameScene {
       const r = this.model.toggleBalloon(j.x, j.y);
       if (r.ok) {
         sfx(r.added ? 'build2' : 'erase', { volume: 0.6 });
+        this.pulse(j.x, j.y);
         this.changed();
       } else if (r.why) this.hud?.toast(this.whyText(r.why));
     }
@@ -351,8 +463,9 @@ export class GameScene {
 
   // ------------------------------------------------------------ build
 
-  jointAt(w) {
-    const r = Math.max(0.55, this.metresFor(26));
+  /** The joint nearest to w within `css` CSS px (and at least 0.5 m). */
+  jointAt(w, css = 26) {
+    const r = Math.max(0.5, this.metresFor(css));
     let best = null, bd = r * r;
     for (const j of this.model.joints()) {
       const d = (j.x - w.x) ** 2 + (j.y - w.y) ** 2;
@@ -384,13 +497,14 @@ export class GameScene {
     sfx(`build${1 + Math.floor(Math.random() * 3)}`, { volume: 0.6 });
     haptic(8);
     this.changed();
-    this.particles.burst(end.x, end.y, 6, { color: INK, speed: 1.5, life: 0.35, size: 0.08, grav: 0 });
+    this.pulse(j.x, j.y);
+    this.pulse(end.x, end.y);
     if (this.model.cost() > this.level.budget) this.hud?.toast("Over budget: you can test it, but it won't count");
   }
 
   whyText(why) {
     return {
-      long: 'Too long for this material',
+      long: `Too long: a ${MATERIALS[this.tool]?.name.toLowerCase() || 'member'} reaches ${MATERIALS[this.tool]?.maxLen ?? ''} m at most`,
       ground: "You can't build inside the ground",
       area: 'Outside the building area',
       start: 'Start from a joint',
@@ -420,6 +534,7 @@ export class GameScene {
   changed() {
     saveBridge(this.n, this.model.text());
     this.broken.clear();
+    this.over = [];
     this.refreshPreview();
     this.dirty = true;
     this.hud?.refresh();
@@ -442,7 +557,38 @@ export class GameScene {
   }
 
   clearAll() {
-    if (this.mode === 'build' && this.model.clear()) { sfx('erase', { volume: 0.6 }); this.changed(); }
+    if (this.mode === 'build' && this.model.clear()) {
+      sfx('erase', { volume: 0.6 });
+      this.weak = [];
+      this.changed();
+      this.hud?.toast('Bridge cleared. Undo brings it back.');
+    }
+  }
+
+  // Hud API: a hint is unlocked (free or after the ad); every press shows the weak spots of
+  // the bridge as it is now and one more key member of a 3-star bridge
+  showHint() {
+    if (this.mode !== 'build') this.stop();
+    this.hintCount++;
+    this.weak = weakSpots(this.level, this.model.text());
+    const keys = keyMembers(this.level, this.model.text());
+    const parts = [];
+    if (this.weak.length) parts.push(`Red: ${this.weak.length === 1 ? 'a member that fails' : 'members that fail'} in a test`);
+    if (keys.length) parts.push('Dashed: a key member of a 3-star bridge. Hint again for another');
+    else parts.push('You have every key member. Try removing what the cars never touch');
+    this.hud?.toast(parts.join('. ') + '.', 4200);
+    sfx('star', { volume: 0.5 });
+    this.dirty = true;
+  }
+
+  // Hud API (Improve it): mark the pricey members that carried little load in the last test
+  showImprove() {
+    this.over = overbuilt(this.model.members, this.runPeaks);
+    this.dirty = true;
+    if (this.over.length) {
+      const save = this.over.reduce((a, o) => a + o.cost, 0);
+      this.hud?.toast(`Amber: $${save} of members doing little work. Remove one, or use a cheaper material.`, 4200);
+    } else this.hud?.toast('Every member works hard. For 3 stars, try a different shape: fewer, longer members, or ropes.', 4200);
   }
 
   /** Run the bridge without vehicles for a moment: how hard each member works under its own weight. */
@@ -482,12 +628,16 @@ export class GameScene {
     this.slowUntil = 0;
     this.disp = [];
     this.wheelAngle = this.W.vehicles.map(() => 0);
+    this.runPeaks = new Map();
+    this.over = [];
+    this.follow = true;
     this.resultAt = 0;
     this.firstSnapSeen = false;
     // replays run at normal speed up to just before the first snap, then slow down
     this.slowFrom = replay && this.lastFirstBreak ? this.lastFirstBreak.time - 0.6 : Infinity;
     if (!replay) sfx('go', { volume: 0.6 });
     this.redrawStatic();
+    this.convoy.visible = false;
     this.flash(INK, 0.25);
     this.hud?.refresh();
   }
@@ -501,9 +651,11 @@ export class GameScene {
     this.mode = 'build';
     this.W = null;
     this.cancelResult?.();
+    if (layout.portrait && this.zoomMul === 1) { this.pan.x = 0; this.applyCamera(); }
     this.particles.list.length = 0;
     this.gVeh.clear();
     this.redrawStatic();
+    this.convoy.visible = true;
     this.hud?.refresh();
   }
 
@@ -522,10 +674,11 @@ export class GameScene {
     if (this.mode === 'test' && this.W && !frozen) this.runTicks(dt);
     this.particles.update(dt * (this.speed || 1));
     drawWater(this.gWater, this.level, this.bounds, this.t);
-    if (this.mode === 'test') this.drawTest();
+    if (this.mode === 'test') { this.followVehicle(dt); this.drawTest(); }
     else if (this.dirty || this.particles.list.length || this.level.n === 1) this.drawBuild();
     this.gFx.clear();
     this.particles.draw(this.gFx);
+    this.drawPulses(dt);
     // screen shake after a snap
     if (this.shakeT > 0) {
       this.shakeT -= dt;
@@ -533,6 +686,41 @@ export class GameScene {
       this.world.position.set(this.camX + (Math.random() - 0.5) * a, this.camY + (Math.random() - 0.5) * a);
     } else this.world.position.set(this.camX, this.camY);
     this.hud?.update(dt);
+  }
+
+  /** Portrait: keep the lead vehicle in view while it drives in and across. */
+  followVehicle(dt) {
+    if (!layout.portrait || !this.follow || !this.W) return;
+    const W = this.W;
+    const v = W.vehicles.find((q) => !q.done) || W.vehicles[W.vehicles.length - 1];
+    if (!v) return;
+    const [wr, wf] = v.nodes;
+    const vx = (W.x[wr] + W.x[wf]) / 2;
+    const b = this.bounds;
+    const target = X(vx) - X((b.x0 + b.x1) / 2);
+    const k = Math.min(1, dt * 4);
+    const before = this.pan.x;
+    this.pan.x += (target - this.pan.x) * k;
+    if (Math.abs(this.pan.x - before) > 0.01) this.applyCamera();
+  }
+
+  /** Rings where a member just connected, and joints flashing after a missed press. */
+  pulse(x, y) {
+    this.pulses.push({ x, y, t: 0 });
+  }
+
+  drawPulses(dt) {
+    const g = this.gFx;
+    this.pulses = this.pulses.filter((p) => (p.t += dt) < 0.45);
+    for (const p of this.pulses) {
+      const k = p.t / 0.45;
+      g.circle(X(p.x), Y(p.y), PPM * (0.18 + 0.45 * k)).stroke({ width: 5, color: CYAN, alpha: 1 - k });
+    }
+    if (this.flashJoints > 0 && this.mode === 'build') {
+      this.flashJoints -= dt;
+      const a = Math.max(0, Math.sin(this.flashJoints * 18)) * 0.9;
+      for (const j of this.model.joints()) g.circle(X(j.x), Y(j.y), PPM * 0.38).stroke({ width: 4, color: CYAN, alpha: a });
+    }
   }
 
   runTicks(dt) {
@@ -551,6 +739,7 @@ export class GameScene {
       // keep simulating a little after the result (cars drive off, pieces fall), then rest
       if (W.result && W.time > this.resultAt + 3.5) break;
       stepWorld(W);
+      for (const m of W.members) if (!m.half && !m.broken && m.stress > (this.runPeaks.get(m.id) || 0)) this.runPeaks.set(m.id, m.stress);
       this.spinWheels();
       for (const e of W.events) this.onEvent(e);
       if (W.result && !this.resultAt) this.onResult();
@@ -637,8 +826,18 @@ export class GameScene {
         g.moveTo(cx - r, cy - r).lineTo(cx + r, cy + r).moveTo(cx - r, cy + r).lineTo(cx + r, cy - r).stroke({ width: 6, color: RED, cap: 'round' });
       }
     }
-    for (const j of m.joints()) drawJoint(g, j.x, j.y, j.anchor);
+    // loose ends: a joint with only one member holds nothing up (tester round 1: make
+    // unbraced members obvious). An amber ring and a dashed tail.
+    const degree = new Map();
+    for (const mem of m.members) for (const k of [`${mem.x1},${mem.y1}`, `${mem.x2},${mem.y2}`]) degree.set(k, (degree.get(k) || 0) + 1);
+    for (const j of m.joints()) {
+      drawJoint(g, j.x, j.y, j.anchor);
+      if (!j.anchor && degree.get(`${j.x},${j.y}`) === 1 && !m.balloons.some(([bx, by]) => bx === j.x && by === j.y)) {
+        g.circle(X(j.x), Y(j.y), PPM * 0.3).stroke({ width: 4, color: AMBER, alpha: 0.95 });
+      }
+    }
     for (const [x, y] of m.balloons) drawBalloon(g, x, y, 0);
+    this.drawMarks();
     // the level-1 hand: a pulsing ring on the left anchor until the first plank is down
     if (this.level.n === 1 && !m.members.length) {
       const k = (this.t * 1.2) % 1;
@@ -661,30 +860,74 @@ export class GameScene {
     this.labels.removeChildren().forEach((c) => c.destroy());
     const dr = this.drag;
     g.circle(X(dr.j.x), Y(dr.j.y), PPM * 0.34).stroke({ width: 4, color: CYAN });
-    if (!dr.end) {
-      const w = this.toWorld(p);
-      g.moveTo(X(dr.j.x), Y(dr.j.y)).lineTo(X(w.x), Y(w.y)).stroke({ width: 3, color: INK, alpha: 0.35 });
-      return;
-    }
+    if (!dr.end) return;
     const M = MATERIALS[this.tool];
     const mem = { x1: dr.j.x, y1: dr.j.y, x2: dr.end.x, y2: dr.end.y, m: this.tool };
-    drawMember(g, this.tool, mem.x1, mem.y1, mem.x2, mem.y2, 0, { alpha: 0.9 });
-    g.circle(X(dr.end.x), Y(dr.end.y), PPM * 0.3).stroke({ width: 4, color: CYAN });
+    const ok = dr.end.ok;
+    const col = ok ? CYAN : RED;
+    if (ok) drawMember(g, this.tool, mem.x1, mem.y1, mem.x2, mem.y2, 0, { alpha: 0.9 });
+    else drawMember(g, this.tool, mem.x1, mem.y1, mem.x2, mem.y2, 0, { ghost: true, color: RED, width: 0.09 });
+    // the end: a ring, filled when it lands on a joint that is already there
+    const onJoint = this.model.isJoint(dr.end.x, dr.end.y);
+    if (onJoint && ok) g.circle(X(dr.end.x), Y(dr.end.y), PPM * 0.24).fill({ color: CYAN, alpha: 0.5 });
+    g.circle(X(dr.end.x), Y(dr.end.y), PPM * 0.3).stroke({ width: 4, color: col });
     // a dimension line along the new member, as on a drawing
     const off = (mem.x2 >= mem.x1 ? -1 : 1) * PPM * 0.55;
-    drawDimension(g, X(mem.x1), Y(mem.y1), X(mem.x2), Y(mem.y2), off, CYAN, 2.5 / Math.max(0.4, this.zoom));
+    drawDimension(g, X(mem.x1), Y(mem.y1), X(mem.x2), Y(mem.y2), off, col, 2.5 / Math.max(0.4, this.zoom));
     const len = memberLength(mem);
     const exists = this.model.findMember(mem.x1, mem.y1, mem.x2, mem.y2) >= 0;
     const price = memberCost(this.tool, len);
-    const label = `${M.name}  ${len.toFixed(1)} m  $${price}${exists ? '  (replace)' : ''}`.toUpperCase();
-    const t = text(label, font(22, 14), PAPER_DEEP, { spacing: 2 });
-    const bg = panel(t.width + 26, t.height + 14, { fill: CYAN, alpha: 1, stroke: CYAN, c: 8, inner: false });
+    const label = ok
+      ? `${len.toFixed(2)} m · $${price}${exists ? ' · replace' : ''}`
+      : dr.end.why === 'long' ? `${len.toFixed(2)} m · max ${M.maxLen} m` : this.whyText(dr.end.why);
+    const t = text(label.toUpperCase(), font(22, 14), PAPER_DEEP, { spacing: 2 });
+    const bg = panel(t.width + 26, t.height + 14, { fill: col, alpha: 1, stroke: col, c: 8, inner: false });
     const c = new Container();
     c.addChild(bg, t);
-    // above the finger / cursor
+    // above the finger (well clear of it on touch) / cursor
     const s = this.toScreen(dr.end.x, dr.end.y);
-    c.position.set(Math.max(c.width / 2 + 6, Math.min(layout.W - c.width / 2 - 6, s.x)), Math.max(layout.top + 30, s.y - (layout.touch ? 80 : 44)));
+    const lift = layout.touch ? 120 / layout.k : 44;
+    c.position.set(Math.max(c.width / 2 + 6, Math.min(layout.W - c.width / 2 - 6, s.x)), Math.max(layout.top + 30, s.y - lift));
     this.labels.addChild(c);
+  }
+
+  /** Hint and Improve marks, drawn over the bridge. */
+  drawMarks() {
+    const g = this.gHint;
+    g.clear();
+    for (const c of this.marks.removeChildren()) c.destroy({ children: true });
+    if (this.mode !== 'build') return;
+    const byId = new Map(this.model.members.map((m) => [memberId(m), m]));
+    const tag = (str, x, y, fill, ink = PAPER_DEEP) => {
+      const t = text(str, font(17, 12), ink, { spacing: 1 });
+      const c = new Container();
+      c.addChild(panel(t.width + 16, t.height + 8, { fill, alpha: 0.95, stroke: fill, c: 6, inner: false }), t);
+      c.position.set(X(x), Y(y));
+      c.scale.set(1 / this.zoom);
+      this.marks.addChild(c);
+    };
+    // weak spots (still built): a red band over the member
+    for (const id of this.weak) {
+      const m = byId.get(id);
+      if (!m) continue;
+      g.moveTo(X(m.x1), Y(m.y1)).lineTo(X(m.x2), Y(m.y2)).stroke({ width: PPM * 0.34, color: RED, alpha: 0.45, cap: 'round' });
+    }
+    // key members of a 3-star bridge, one per Hint press, while the player hasn't built them
+    if (this.hintCount && getSave().hints[this.n]) {
+      const keys = keyMembers(this.level, this.model.text()).slice(0, this.hintCount);
+      keys.forEach((k, i) => {
+        drawMember(g, k.m, k.x1, k.y1, k.x2, k.y2, 0, { ghost: true, color: CYAN, width: 0.08 });
+        g.circle(X(k.x1), Y(k.y1), PPM * 0.16).stroke({ width: 3, color: CYAN }).circle(X(k.x2), Y(k.y2), PPM * 0.16).stroke({ width: 3, color: CYAN });
+        if (i === keys.length - 1) tag(`KEY: ${MATERIALS[k.m].name.toUpperCase()}`, (k.x1 + k.x2) / 2, (k.y1 + k.y2) / 2 + 0.45, CYAN);
+      });
+    }
+    // Improve it: pricey members that did little in the last test
+    for (const o of this.over) {
+      const m = byId.get(o.id);
+      if (!m) continue;
+      g.moveTo(X(m.x1), Y(m.y1)).lineTo(X(m.x2), Y(m.y2)).stroke({ width: PPM * 0.3, color: AMBER, alpha: 0.5, cap: 'round' });
+      tag(`$${o.cost} · ${Math.round(o.s * 100)}%`, (m.x1 + m.x2) / 2, (m.y1 + m.y2) / 2 + 0.4, AMBER);
+    }
   }
 
   drawTest() {
