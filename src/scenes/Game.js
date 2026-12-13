@@ -153,6 +153,7 @@ export class GameScene {
     this.drawDesk();
     this.refreshPreview();
     this.setupInput();
+    this.startIntro();
 
     this.hud = new Hud(this);
     cg.setContext({ level: this.n });
@@ -190,8 +191,9 @@ export class GameScene {
     this.bounds = {
       x0: tight ? a.x0 - 0.3 : wide.x0,
       x1: tight ? a.x1 + 0.3 : wide.x1,
-      // the water line always shows (tester round 2: a sideways phone cropped the river)
-      y0: L.water - (tight ? 0.45 : 0.7),
+      // the water line shows, except that a sideways phone fits from just under the lowest
+      // anchor, so the gap gets the room (tester round 3: the gap was ~120 px wide)
+      y0: short ? Math.max(L.water - 0.45, Math.min(...L.anchors.map((p) => p[1])) - 3) : L.water - (tight ? 0.45 : 0.7),
       // the vehicle on the bank fits too, roof included (tester round 2: L11's van was cut off)
       y1: Math.max(a.y1 + (tight ? 0.3 : 0.5), L.terrain.left[L.terrain.left.length - 2][1] + (tight ? 2.4 : 2.8)),
     };
@@ -215,6 +217,18 @@ export class GameScene {
     }
     this.frameZ = 0;
     this.scenery = new Scenery(L, this.theme, this.bounds, this.sheet, motion.lite);
+    // a phone held upright: a wide, shallow level leaves a band of empty sky, so the camera
+    // starts zoomed in as far as keeps every anchor in view (tester round 3), up to x1.35
+    const was = this.autoZoom || 1;
+    this.autoZoom = 1;
+    if (layout.portrait) {
+      const ax = L.anchors.map((p) => p[0]);
+      const need = Math.max(...ax) - Math.min(...ax) + 1.2;
+      const byWidth = (this.bounds.x1 - this.bounds.x0) / need;
+      const byHeight = (vh * 0.62) / bh;
+      this.autoZoom = Math.max(1, Math.min(1.35, byWidth, byHeight));
+    }
+    if (Math.abs(this.zoomMul - was) < 1e-6) this.zoomMul = this.autoZoom;
   }
 
   /** The sheet's worn outline in world px. */
@@ -242,7 +256,8 @@ export class GameScene {
   /** The desk (screen space). On a phone the sheet covers the whole view, so no props. */
   drawDesk() {
     this.deskG.clear();
-    drawDesk(this.deskG, 0, 0, layout.W, layout.H, { seed: 11, board: Math.round(layout.H / 5) });
+    // non-blue worlds sit on a cooler, darker desk so the sheet stands out (tester round 3)
+    drawDesk(this.deskG, 0, 0, layout.W, layout.H, { seed: 11, board: Math.round(layout.H / 5), color: this.theme.desk });
     this.propsG.clear();
   }
 
@@ -262,7 +277,9 @@ export class GameScene {
     const vh = v.h - (this.slot || 0);
     const bh = (b.y1 - b.y0) * PPM * z;
     const spare = vh - bh;
-    const shift = layout.portrait && spare > 0 ? Math.max(0, spare / 2 - 40) : 0;
+    // round 3: the board is pulled up to the middle (it sat on the toolbar under a band of
+    // empty sky); the ground and river fill the space under it
+    const shift = layout.portrait && spare > 0 ? Math.max(0, spare * 0.1) : 0;
     return { vh, bh, shift };
   }
 
@@ -282,7 +299,7 @@ export class GameScene {
     const cx = X((b.x0 + b.x1) / 2) + this.pan.x, cy = Y((b.y0 + b.y1) / 2) + this.pan.y;
     this.world.scale.set(z);
     // the bounds' middle sits in the middle of the view under the tip slot (lower on a phone)
-    const { vh, shift } = this.fitSpace(this.fitZoom());
+    const { vh, shift } = this.fitSpace(z); // at the zoom in use, so a zoomed-in view stays above the toolbar
     this.camX = v.x + v.w / 2 - cx * z;
     this.camY = v.y + (this.slot || 0) + vh / 2 + shift - cy * z;
     // labels of marks keep their screen size
@@ -442,6 +459,7 @@ export class GameScene {
     // only presses on empty space reach the world (buttons and bars stop propagation)
     if (e.target !== app.root || this.blocked) { this.drag = null; return; }
     if (this.convoyOpen) this.toggleConvoy(false);
+    this.intro = null; // a touch ends the opening glide where it is
     const p = this.gp(e);
     this.pointers.set(e.pointerId, p);
     if (this.pointers.size >= 2) {
@@ -462,6 +480,7 @@ export class GameScene {
     if (j) {
       this.drag = { ...base, kind: 'build', j, end: null };
       this.hud?.hideTip();
+      if (!this.keyLabelOff) { this.keyLabelOff = true; this.dirty = true; }
       haptic(6);
       this.drawDrag(p);
     } else this.drag = { ...base, kind: 'miss' };
@@ -495,6 +514,7 @@ export class GameScene {
       this.follow = false;
       this.applyCamera();
     } else if (dr.kind === 'build') {
+      dr.p = p;
       dr.end = this.dragTarget(dr.j, this.toWorld(p));
       this.drawDrag(p);
     }
@@ -522,7 +542,13 @@ export class GameScene {
       }
     }
     if (x === j.x && y === j.y) return null;
-    const c = this.model.check(j.x, j.y, x, y, this.tool, true);
+    let c = this.model.check(j.x, j.y, x, y, this.tool, true);
+    // the preview shows what the release will do: a member along another, or over one of
+    // another kind, is refused in red (tester round 3)
+    if (c.ok) {
+      const i = this.model.findMember(j.x, j.y, x, y);
+      if ((i >= 0 && !this.model.canSwap(this.model.members[i].m, this.tool)) || (i < 0 && this.model.overlaps(j.x, j.y, x, y, this.tool))) c = { ok: false, why: 'overlap' };
+    }
     // too long for one member: a run of equal members along the drag (tester round 2: long
     // decks came out as uneven pieces, and a sloped road as a hump)
     if (!c.ok && c.why === 'long') {
@@ -692,7 +718,7 @@ export class GameScene {
     sfx('error', { volume: 0.5 });
     haptic([18, 40, 18]);
     this.rejectFx = { x1: j.x, y1: j.y, x2: end.x, y2: end.y, m: this.tool, t: 0 };
-    this.hud?.toast(this.whyText(why));
+    this.hud?.toast(this.whyText(why), 2800); // long enough to read (tester round 3 missed it)
   }
 
   whyText(why) {
@@ -702,6 +728,7 @@ export class GameScene {
       area: 'Outside the building area',
       start: 'Start from a joint',
       material: 'Not available here',
+      overlap: 'Already built there: erase that member first',
       anchor: 'Tie balloons to joints you built',
     }[why] || "Can't build there";
   }
@@ -765,14 +792,21 @@ export class GameScene {
   showHint() {
     if (this.mode !== 'build') this.stop();
     this.hintCount++;
+    this.keyLabelOff = false;
     this.weak = weakSpots(this.level, this.model.text());
     const keys = keyMembers(this.level, this.model.text());
     const shown = new Set(this.hintKeys.map((k) => `${k.id}|${k.m}`));
-    const next = keys.find((k) => !shown.has(`${k.id}|${k.m}`));
+    // the next key member is one the player hasn't built at all (no member between those two
+    // joints), preferring one that touches a member that breaks (tester round 3)
+    const byId = new Map(this.model.members.map((m) => [memberId(m), m]));
+    const weakJoints = new Set(this.weak.flatMap((id) => { const m = byId.get(id); return m ? [`${m.x1},${m.y1}`, `${m.x2},${m.y2}`] : []; }));
+    const fresh = keys.filter((k) => !shown.has(`${k.id}|${k.m}`) && this.model.findMember(k.x1, k.y1, k.x2, k.y2) < 0);
+    const next = fresh.find((k) => weakJoints.has(`${k.x1},${k.y1}`) || weakJoints.has(`${k.x2},${k.y2}`))
+      || fresh[0] || keys.find((k) => !shown.has(`${k.id}|${k.m}`));
     if (next) this.hintKeys.push(next);
     const parts = [];
     if (this.weak.length) parts.push('Red: breaks in a test');
-    if (keys.length) parts.push('Dashed: build this. Hint again for more');
+    if (keys.length) parts.push('Dashed: build this');
     else parts.push('You have every key member. Remove what the cars never touch');
     this.hud?.toast(parts.join('. ') + '.', 3600);
     // the build fades for a moment so the hint reads on a full bridge (tester round 2)
@@ -881,7 +915,7 @@ export class GameScene {
       this.celebrate = null;
       this.applyCamera();
     }
-    if ((layout.portrait || layout.short) && this.zoomMul === 1) { this.pan.x = 0; this.applyCamera(); }
+    if ((layout.portrait || layout.short) && this.zoomMul <= (this.autoZoom || 1) + 1e-6) { this.pan.x = 0; this.applyCamera(); }
     this.particles.list.length = 0;
     this.gVeh.clear();
     this.redrawStatic();
@@ -908,6 +942,8 @@ export class GameScene {
       // (a run's later pieces start below zero: they wait their turn)
       this.dirty = true;
     }
+    this.edgePan(dt);
+    this.introPan(dt);
     if (this.mode === 'test') { this.followVehicle(dt); this.celebrateCam(dt); this.drawTest(); }
     else if (this.dirty || this.particles.list.length || this.level.n === 1) this.drawBuild();
     this.drawScenery(dt);
@@ -951,6 +987,49 @@ export class GameScene {
     sc.water(this.gWater, st, segs, !motion.reduced);
     // the background grid drifts very slowly, and a touch against camera moves (parallax)
     if (!motion.reduced) this.gSheetGrid.position.set(Math.sin(st * 0.05) * 9 - this.pan.x * 0.05, Math.cos(st * 0.037) * 6 - this.pan.y * 0.05);
+  }
+
+  /**
+   * A phone frames the gap tightly, so the car waiting on the left bank is out of view: the
+   * level opens on the car and the bank, then glides over to the gap (tester round 3).
+   */
+  startIntro() {
+    this.intro = null;
+    if (!(layout.portrait || layout.short) || motion.reduced || this.mode !== 'build') return;
+    const z = this.fitZoom() * this.zoomMul, v = layout.view, b = this.bounds;
+    // the view's left edge just behind the car (about 2.8 m behind its front wheel)
+    const want = X(this.level.start - 3.2) + v.w / 2 / z - X((b.x0 + b.x1) / 2);
+    this.pan.x = want;
+    this.applyCamera();
+    if (this.pan.x > -1) { this.pan.x = 0; this.applyCamera(); return; } // the car already shows
+    this.intro = { t: 0, from: this.pan.x };
+  }
+
+  introPan(dt) {
+    const it = this.intro;
+    if (!it || app.overlay) return; // waits under an intro card, so the glide is seen
+    it.t += dt;
+    const k = Math.min(1, Math.max(0, (it.t - 0.9) / 1.0));
+    const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    this.pan.x = it.from * (1 - e);
+    this.applyCamera();
+    if (k >= 1) this.intro = null;
+  }
+
+  /** A build drag held near the left or right edge of the view moves the view that way. */
+  edgePan(dt) {
+    const dr = this.drag;
+    if (!dr || dr.kind !== 'build' || !dr.p) return;
+    const edge = 70, v = layout.view;
+    const d = dr.p.x < v.x + edge ? -1 : dr.p.x > v.x + v.w - edge ? 1 : 0;
+    if (!d) return;
+    const before = this.pan.x;
+    this.pan.x += (d * 380 * dt) / this.zoom;
+    this.applyCamera();
+    if (this.pan.x !== before) {
+      dr.end = this.dragTarget(dr.j, this.toWorld(dr.p));
+      this.drawDrag(dr.p);
+    }
   }
 
   /** The plotter sweep when a level loads: a pen carriage draws the ground and grid in. */
@@ -1011,8 +1090,8 @@ export class GameScene {
   }
 
   /** Rings where a member just connected, and joints flashing after a missed press. */
-  pulse(x, y) {
-    this.pulses.push({ x, y, t: 0 });
+  pulse(x, y, color = CYAN, size = 1) {
+    this.pulses.push({ x, y, t: 0, color, size });
   }
 
   drawPulses(dt) {
@@ -1020,7 +1099,7 @@ export class GameScene {
     this.pulses = this.pulses.filter((p) => (p.t += dt) < 0.45);
     for (const p of this.pulses) {
       const k = p.t / 0.45;
-      g.circle(X(p.x), Y(p.y), PPM * (0.18 + 0.45 * k)).stroke({ width: 5, color: CYAN, alpha: 1 - k });
+      g.circle(X(p.x), Y(p.y), PPM * (0.18 + 0.45 * k) * (p.size || 1)).stroke({ width: 5, color: p.color ?? CYAN, alpha: 1 - k });
     }
     const gf = this.gapFx;
     if (gf) {
@@ -1095,12 +1174,19 @@ export class GameScene {
       this.particles.burst(e.x, e.y, M.rope ? 6 : 14, { color: [M.blue, AMBER, RED], speed: 3.5, life: 0.9, size: 0.16, stick: true });
       this.shakeT = 0.16;
       haptic(20);
+      this.pulse(e.x, e.y, RED, 1.4);
       if (!this.firstSnapSeen) {
+        // the first break is a moment: a slow-motion beat, a red flash and a bigger shake
+        // (tester round 3: collapses were small and quiet)
         this.firstSnapSeen = true;
         if (!this.replaying) this.slowUntil = this.t + 1.1;
+        if (!motion.reduced) { this.flash(RED, 0.16); this.shakeT = 0.32; }
+        this.pulse(e.x, e.y, RED, 2.6);
       }
     } else if (e.type === 'splash') {
       sfx('splash', { volume: 0.8 }, 120);
+      this.pulse(e.x, this.level.water, INK, 2.2);
+      this.pulse(e.x, this.level.water, INK, 3.4);
       this.particles.burst(e.x, e.y + 0.2, 22, { color: INK, speed: 5, up: 1.6, vy: 3, life: 1.1, size: 0.14 });
     } else if (e.type === 'arrive') {
       sfx('star', { volume: 0.35 }, 200);
@@ -1138,9 +1224,13 @@ export class GameScene {
     // the vehicles got across, but something snapped on the way: one star at most (tester
     // round 2: an unsupported ramp that cracked under the car took 3 stars on L9)
     const snapped = win && !!W.firstBreak;
-    const stars = win && !over ? (snapped ? 1 : cost <= L.stars[0] ? 3 : cost <= L.stars[1] ? 2 : 1) : 0;
+    let stars = win && !over ? (snapped ? 1 : cost <= L.stars[0] ? 3 : cost <= L.stars[1] ? 2 : 1) : 0;
+    // more than one hinted member: 2 stars at most, and the card says so (tester round 3:
+    // hints handed over the whole 3-star answer)
+    const hinted = this.hintKeys.length >= 2 && stars === 3;
+    if (hinted) stars = 2;
     this.testedOnce = true;
-    openOverlay('result', { level: this.n, win, over, stars, cost, snapped, reason: W.reason, replay: this.replaying });
+    openOverlay('result', { level: this.n, win, over, stars, cost, snapped, hinted, reason: W.reason, replay: this.replaying });
   }
 
   // ------------------------------------------------------------ drawing
@@ -1316,7 +1406,8 @@ export class GameScene {
       // the newest one is named, beside it on the side away from the road (never over the
       // deck or a vehicle, tester round 2)
       const k = keys[keys.length - 1];
-      if (k && k === this.hintKeys[this.hintKeys.length - 1]) {
+      // the label goes once you start building (tester round 3: it covered joints)
+      if (k && k === this.hintKeys[this.hintKeys.length - 1] && !this.keyLabelOff) {
         const p = this.besideMember(k);
         tag(`KEY: ${MATERIALS[k.m].name.toUpperCase()}`, p.x, p.y, CYAN);
       }

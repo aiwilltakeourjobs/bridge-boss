@@ -15,7 +15,7 @@ import { text, iconButton, soundButton, button, pressable, fitWidth, note, blueC
 import { icon, star } from '../icons.js';
 import { tween, killTweensOf, ease } from '../tween.js';
 import { getSave, persist, seen, markSeen } from '../save.js';
-import { MANILA, MANILA_DARK, TRAY, CARD, CARD_EDGE, UI_INK, UI_DIM, PENCIL, ORANGE, REDPEN, SHADOW, DESK_DARK, NOTE } from '../config.js';
+import { FREE_HINTS_UNTIL, MANILA, MANILA_DARK, TRAY, CARD, CARD_EDGE, UI_INK, UI_DIM, PENCIL, ORANGE, REDPEN, SHADOW, DESK_DARK, NOTE } from '../config.js';
 const INK = UI_INK, INK_DIM = UI_DIM;
 
 /** The level's tip as shown (Tap / Click to suit the device, straight quotes). */
@@ -420,21 +420,15 @@ export class Hud {
 
   openHint() {
     if (app.overlay) return;
-    // unlocked on this level (free or by an ad): every press shows one more nudge
-    if (getSave().hints[this.n]) return this.g.showHint();
+    // free levels: after the first card, every press shows one more key member. Later
+    // levels: every key member costs an ad (tester round 3: one ad gave the whole answer)
+    if (getSave().hints[this.n] && this.n <= FREE_HINTS_UNTIL) return this.g.showHint();
     openOverlay('hint', { level: this.n });
   }
 
-  /** Clear: a second tap within 2.5 s removes the whole bridge (Undo brings it back). */
+  /** Clear: one tap removes the whole bridge; the toast says Undo brings it back (tester round 3). */
   clearPress() {
-    const now = performance.now();
-    if (this.clearArmed && now - this.clearArmed < 2500) {
-      this.clearArmed = 0;
-      this.g.clearAll();
-      return;
-    }
-    this.clearArmed = now;
-    this.toast('Tap Clear again to remove the whole bridge');
+    this.g.clearAll();
   }
 
   /** The level's intro card (a new material), once per save. */

@@ -70,9 +70,12 @@ export function defineLevel(n, o) {
     // 3 stars: the reference bridge's cost rounded up to $50; 2 stars and the budget above it.
     // `slack` (default by place) sets how far the budget sits above the 3-star mark.
     ...(() => {
-      const three = o.three ?? up(bridgeCost(o.ref), 50);
+      // world 1 rounds the 3-star mark up to $50 (generous); from world 2 on, to $10, so 3
+      // stars means a lean bridge (tester round 3: 3 stars on 9 of 15 levels first try)
+      const three = o.three ?? up(bridgeCost(o.ref), (o.place ?? 0) >= 1 ? 10 : 50);
       const slack = o.slack ?? [1.7, 1.55, 1.45, 1.4, 1.3][o.place ?? 0];
-      const budget = o.budget ?? up(three * slack, 100);
+      // the budget (1 star) stays forgiving: it comes from the $50-rounded mark everywhere
+      const budget = o.budget ?? up(up(bridgeCost(o.ref), 50) * slack, 100);
       const two = o.two ?? up((three + budget) / 2, 50);
       return { budget, stars: [three, Math.min(two, budget)], refCost: bridgeCost(o.ref) };
     })(),

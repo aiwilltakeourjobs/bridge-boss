@@ -13,6 +13,14 @@ export function clean(L, b) {
   if (typeof b === 'string') b = parseBridge(b);
   const model = new BridgeModel(L, bridgeToText(b));
   if (model.members.length !== b.members.length || model.balloons.length !== b.balloons.length) return false;
+  // buildable in the game: no member along part of another
+  const all = model.members;
+  for (let i = 0; i < all.length; i++) {
+    model.members = all.filter((_, j) => j !== i);
+    const overlap = model.overlaps(all[i].x1, all[i].y1, all[i].x2, all[i].y2, all[i].m);
+    model.members = all;
+    if (overlap) return false;
+  }
   const r = runTest(L, b);
   return r.result === 'win' && r.breaks === 0 && r.peak <= MAX_STRESS;
 }
