@@ -152,6 +152,27 @@ The whole game is an engineering drawing on blueprint paper. That fits a bridge 
   - tips and toasts are **sticky notes**
   - buttons are chunky paper or pencil-yellow keys with a darker lip and a shadow
   - the main menu is a taped sheet; the level select is index cards under manila place tabs
+- **Living scenery (style B, `src/render/scenery.js`):** line art in the world's tint, always lighter and thinner than the bridge.
+  - water lines scroll, and a dashed reflection of the bridge wobbles in the river
+  - a line-art fish jumps every few seconds
+  - dashed clouds drift, chevron birds glide, reeds and grass sway on the banks
+  - the waiting vehicle idles with dashed exhaust puffs
+  - a new member draws in like a pen stroke (150 ms), and joints pulse when they connect
+  - a plotter carriage sweeps the ground and grid in when a level loads
+  - the background grid drifts very slowly (parallax)
+  - a win gets a short camera close-up that follows the last vehicle, plus confetti shaped like dimension ticks
+- **World tints (`src/render/themes.js`):**
+  - Creek: teal-gold dawn, with a rising sun and reeds
+  - Canyon: terracotta dusk, with a low striped sun, far mesas and rust hatching
+  - River: bright cyan currents
+  - Badlands: ochre haze and drifting dust
+  - Summit: cold white, with peaks and snow dashes
+
+  Every paper stays a dark blue so that white, amber and red stress colours read the same everywhere.
+- **Comfort and speed (`src/motion.js`):**
+  - With `prefers-reduced-motion` the scenery holds still, and there is no draw-in, plotter sweep, shake, parallax or close-up. Cards fade instead of sliding.
+  - On a low-end device (4 cores or fewer, or 2 GB of memory or less), or with `?lite=1`, there are fewer clouds, birds and reeds and no reflection, and the scenery redraws every other frame.
+  - A hidden tab stops the ticker. Scenery makes no sound.
 - **Palette outside the sheet** (`src/config.js`): desk `#C98F55`, card `#F8F1DE`, manila `#EBD197`, graphite text `#2B2F36`; warm accents pencil `#F6B928`, orange `#F26A21`, red pen `#D2303C`. Stress colours on the sheet (white, then amber, then red) are unchanged, and the sheet stays dark enough for them to read.
 - **Font:** Kenney Future Narrow (CC0), a squared, technical face. It is not Fredoka or any rounded font, and none of our shipped games use it.
 - **Icons:** line-art icons drawn in code (`src/icons.js`), with no image files.

@@ -6,6 +6,7 @@
 import { Container, Graphics, Text, Rectangle } from 'pixi.js';
 import { FONT, INK, PAPER_DEEP, PAPER, GRID_MINOR, CARD, CARD_EDGE, CARD_RULE, CARD_MARGIN, NOTE, UI_INK, UI_DIM, PENCIL, ORANGE, REDPEN, GREEN_INK, SHADOW } from './config.js';
 import { rng } from './render/desk.js';
+import { motion } from './motion.js';
 import { layout, tap, font } from './layout.js';
 import { icon, star } from './icons.js';
 import { tween, killTweensOf, ease } from './tween.js';
@@ -268,6 +269,7 @@ export function popIn(c) {
   const s = c.baseScale ?? 1;
   const y = c.y;
   c.alpha = 0;
+  if (motion.reduced) { c.rotation = -0.008; tween(c, { alpha: 1 }, { duration: 160 }); return; }
   c.y = y + 70;
   c.rotation = -0.05;
   c.scale.set(s);
@@ -302,6 +304,7 @@ export function stamp(word, color, size) {
   c.rotation = -0.07;
   c.w = w * 1.02; c.h = h * 1.15;
   c.land = (delay = 120, onHit) => {
+    if (motion.reduced) { splash.alpha = 1; return; }
     c.alpha = 0;
     c.scale.set(1.9);
     tween(c, { alpha: 1, 'scale.x': 1, 'scale.y': 1 }, {
