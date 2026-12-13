@@ -120,18 +120,61 @@ export class BridgeModel {
   }
 
   /** Add (or re-material) a member. Returns { ok, why, replaced }. */
-  add(x1, y1, x2, y2, mat) {
+  add(x1, y1, x2, y2, mat, { snap = true } = {}) {
     const c = this.check(x1, y1, x2, y2, mat);
     if (!c.ok) return c;
     const i = this.findMember(x1, y1, x2, y2);
     if (i >= 0 && this.members[i].m === mat) return { ok: false, why: 'same' };
-    this.snapshot();
+    if (snap) this.snapshot();
     if (i >= 0) {
       this.members[i] = { ...this.members[i], m: mat };
       return { ok: true, replaced: true };
     }
     this.members.push({ x1, y1, x2, y2, m: mat });
     return { ok: true };
+  }
+
+  /**
+   * A drag longer than one member: equal members along the line through `pts` (grid points,
+   * the first a joint), as one undo step. Returns { ok, why, added }.
+   */
+  addPath(pts, mat) {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [a, b] = [pts[i], pts[i + 1]];
+      const c = this.check(a.x, a.y, b.x, b.y, mat, i > 0);
+      if (!c.ok) return c;
+    }
+    const before = this.text();
+    let added = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [a, b] = [pts[i], pts[i + 1]];
+      if (this.add(a.x, a.y, b.x, b.y, mat, { snap: false }).ok) added++;
+    }
+    if (!added) return { ok: false, why: 'same' };
+    this.undoStack.push(before);
+    if (this.undoStack.length > 200) this.undoStack.shift();
+    this.redoStack.length = 0;
+    return { ok: true, added };
+  }
+
+  /**
+   * The grid points of the shortest run of equal members of `mat` from (x1,y1) to (x2,y2) when
+   * one member can't reach (null if no run fits the grid, the area and the ground).
+   */
+  path(x1, y1, x2, y2, mat) {
+    const M = MATERIALS[mat];
+    if (!M) return null;
+    const dx = x2 - x1, dy = y2 - y1, l = Math.hypot(dx, dy);
+    const most = Math.max(Math.abs(dx), Math.abs(dy));
+    for (let n = 2; n <= Math.min(10, most); n++) {
+      if (dx % n || dy % n || l / n > M.maxLen + 1e-9) continue;
+      const pts = [];
+      for (let i = 0; i <= n; i++) pts.push({ x: x1 + (dx / n) * i, y: y1 + (dy / n) * i });
+      let ok = true;
+      for (let i = 0; i < n && ok; i++) ok = this.check(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, mat, true).ok;
+      if (ok) return pts;
+    }
+    return null;
   }
 
   removeMember(i) {
