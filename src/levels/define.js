@@ -64,7 +64,7 @@ export function defineLevel(n, o) {
     anchors,
     area,
     start: lEdge[0] - 3.2,
-    finish: rEdge[0] + 4,
+    finish: rEdge[0] + 1.5, // a vehicle is across once it is 1.5 m past the far edge (the report pops then)
     vehicles: o.vehicles || ['car'],
     materials: o.materials || ['road'],
     // 3 stars: the reference bridge's cost rounded up to $50; 2 stars and the budget above it.

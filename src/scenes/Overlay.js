@@ -5,7 +5,8 @@
 //   intro     a new material's card
 //   settings  the menu's settings and credits
 // While a card is open the game counts as stopped (cg.gameplayStop) and the world ignores input.
-// Midgame ads: only on Next after a win, from FIRST_AD_LEVEL on (cg.js keeps them 3 min apart).
+// Midgame ads: only on Next after a win, from FIRST_AD_LEVEL on, AD_EVERY levels apart (and cg.js
+// keeps them 3 min apart).
 import { Container, Graphics } from 'pixi.js';
 import cg from '@cg';
 import { layout, tap, font } from '../layout.js';
@@ -20,7 +21,9 @@ import { tween, ease } from '../tween.js';
 import { getSave, persist, recordWin, bestFor } from '../save.js';
 import { sfx, haptic } from '../sound.js';
 // cards are paper: graphite text, blue-pen figures, orange / red-pen warnings, a green stamp
-import { FIRST_AD_LEVEL, FREE_HINTS_UNTIL, UI_INK as INK, UI_DIM as INK_DIM, BLUE_PEN as CYAN, ORANGE as AMBER, REDPEN as RED, GREEN_INK, TITLE } from '../config.js';
+import { FIRST_AD_LEVEL, AD_EVERY, FREE_HINTS_UNTIL, UI_INK as INK, UI_DIM as INK_DIM, BLUE_PEN as CYAN, ORANGE as AMBER, REDPEN as RED, GREEN_INK, TITLE } from '../config.js';
+
+let lastAdLevel = null; // the level after which the last midgame ad showed (this session)
 
 export class Overlay {
   constructor(kind, data) {
@@ -125,7 +128,8 @@ export class Overlay {
         ['3 STARS AT', `$${L.stars[0]} OR LESS`],
         ...(bestFor(this.n) && bestFor(this.n) < r.cost ? [['YOUR BEST', `$${bestFor(this.n)}`]] : []),
       ], iw));
-      if (r.stars < 3) rows.push(this.body('Try a cheaper bridge for 3 stars.', iw));
+      if (r.snapped) rows.push(this.body('Something snapped on the way: 1 star at most. Make it hold.', iw, RED));
+      else if (r.stars < 3) rows.push(this.body('Try a cheaper bridge for 3 stars.', iw));
       const last = this.n >= LEVELS.length;
       rows.push(button(last ? 'All levels' : 'Next level', () => this.next(), { w: iw, kind: 'primary', iconName: 'next' }));
       rows.push([
@@ -183,9 +187,11 @@ export class Overlay {
     if (this.busy) return;
     this.busy = true;
     const n = this.n;
-    // a midgame ad only here: after a win, from level FIRST_AD_LEVEL on (never after a failure)
-    if (n >= FIRST_AD_LEVEL) {
-      await cg.midgameAd({ onPause: () => setPaused(true), onResume: () => setPaused(false) });
+    // a midgame ad only here: after a win, from level FIRST_AD_LEVEL on (never after a failure),
+    // and at least AD_EVERY levels after the last one shown (cg.js also keeps them 3 min apart)
+    if (n >= FIRST_AD_LEVEL && (lastAdLevel == null || n - lastAdLevel >= AD_EVERY)) {
+      const status = await cg.midgameAd({ onPause: () => setPaused(true), onResume: () => setPaused(false) });
+      if (status === 'finished' || status === 'error') lastAdLevel = n;
     }
     if (n >= LEVELS.length) this.goTo('Levels');
     else this.goTo('Game', { level: n + 1 });

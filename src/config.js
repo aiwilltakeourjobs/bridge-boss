@@ -7,6 +7,7 @@ export const FONT = ['Drafting', 'Arial', 'sans-serif'];
 
 export const PPM = 64; // world pixels per metre (the camera zoom does the rest)
 export const FIRST_AD_LEVEL = 4; // no midgame ads before this level, and never after a failure
+export const AD_EVERY = 4; // at least this many levels between midgame ads (tester round 2: L10, 12, 14 in a row)
 export const FREE_HINTS_UNTIL = 12; // hints are free (no ad) up to this level: the first two places
 
 // ---- palette: blueprint paper, white ink, one cyan accent, amber + red for stress

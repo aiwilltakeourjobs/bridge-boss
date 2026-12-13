@@ -116,6 +116,22 @@ test('build rules: reach, ground, start joint, undo/redo', () => {
   assert.deepEqual(m.snapEnd(0, 0, 3.4, 0.1, 'road'), { x: 2, y: 0 });
 });
 
+test('long drags: a run of equal members along the line, one undo step', () => {
+  const L = LEVELS[1]; // Hang On: a 6 m gap
+  const m = new BridgeModel(L, '');
+  // 6 m of plank: three 2 m pieces; a 2:1 slope stays a straight slope
+  assert.deepEqual(m.path(0, 0, 6, 0, 'road').map((p) => p.x), [0, 2, 4, 6]);
+  assert.deepEqual(m.path(0, 0, 4, 2, 'road'), [{ x: 0, y: 0 }, { x: 2, y: 1 }, { x: 4, y: 2 }]);
+  // no equal split on the grid (3 x 1 m is too steep a split: 3,1 has no common divisor)
+  assert.equal(m.path(0, 0, 3, 1, 'road'), null);
+  // a run through the ground is refused
+  assert.equal(m.path(0, 0, -4, -2, 'road'), null);
+  assert.ok(m.addPath(m.path(0, 0, 6, 0, 'road'), 'road').ok);
+  assert.equal(m.members.length, 3);
+  assert.ok(m.undo());
+  assert.equal(m.members.length, 0);
+});
+
 test('saves: junk in, valid save out', () => {
   assert.deepEqual(migrate(null), fresh());
   assert.deepEqual(migrate('not json'), fresh());

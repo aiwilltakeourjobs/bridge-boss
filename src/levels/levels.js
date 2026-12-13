@@ -123,7 +123,7 @@ const RAW = [
   {
     name: 'Pillar', place: 1, gap: 14, rocks: [rock(7, -2, 1)], anchors: [[7, -2]], vehicles: ['van', 'van'], area: { y1: 1 },
     materials: ['road', 'beam', 'steel', 'rope'],
-    tip: 'Two vans and a low ceiling: lean on the pillar, and use steel where it pulls hardest.',
+    tip: 'Two vans and a low ceiling: rest the middle of your bridge on the pillar.',
     ref: J(deck(0, 14), warren(0, 6, 0, 'steel', 1), warren(8, 14, 0, 'steel', 1), fan('steel', [7, -2], [6, 0], [8, 0], [7, 0]), fan('beam', [6, 0], [7, 1]), fan('beam', [7, 1], [8, 0])),
   },
   {

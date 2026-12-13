@@ -8,13 +8,33 @@ import { layout, tap, font } from '../layout.js';
 import { app, openOverlay } from '../app.js';
 import { LEVELS, PLACES } from '../levels/levels.js';
 import { MATERIALS, BALLOON } from '../sim/materials.js';
-import { drawMember } from '../render/draw.js';
+import { drawMember, drawVehicle } from '../render/draw.js';
+import { createWorld } from '../sim/sim.js';
+import { VEHICLES } from '../sim/vehicles.js';
 import { text, iconButton, soundButton, button, pressable, fitWidth, note, blueChip } from '../ui.js';
 import { icon, star } from '../icons.js';
 import { tween, killTweensOf, ease } from '../tween.js';
-import { getSave, seen, markSeen } from '../save.js';
+import { getSave, persist, seen, markSeen } from '../save.js';
 import { MANILA, MANILA_DARK, TRAY, CARD, CARD_EDGE, UI_INK, UI_DIM, PENCIL, ORANGE, REDPEN, SHADOW, DESK_DARK, NOTE } from '../config.js';
 const INK = UI_INK, INK_DIM = UI_DIM;
+
+/** The level's tip as shown (Tap / Click to suit the device, straight quotes). */
+export function tipText(tip) {
+  return tip.replace(/^(Tap|Click)/, layout.touch ? 'Tap' : 'Click').replace(/[‘’]/g, "'");
+}
+
+/** The text of a sticky note: one size everywhere, wrapped to the screen. */
+function noteText(msg) {
+  return text(msg, font(Math.round(20 * layout.ui), 14), UI_INK, { wrap: Math.min(layout.W - 60, 1100), spacing: 1 });
+}
+
+/** Height of the sticky note a message needs (the Game keeps that much room for the tip). */
+export function noteHeight(msg) {
+  const t = noteText(msg);
+  const h = t.height + 26;
+  t.destroy();
+  return h;
+}
 
 export class Hud {
   constructor(game) {
@@ -77,9 +97,20 @@ export class Hud {
     fitWidth(this.sub, maxTitle);
     R.addChild(this.title, this.sub);
 
+    // the vehicle chip (phones, where the vehicles wait off the screen): what crosses, and how
+    // heavy; a tap opens the convoy card (tester round 2: the always-on card was too big)
+    const chipOn = portrait || layout.short;
+    const chipW = chipOn ? Math.round(150 * u * 0.8) : 0, chipH = Math.round(B * (portrait ? 1.05 : 0.95));
+    const titleR = titleX + Math.max(this.title.width, this.sub.width);
+    if (chipOn) {
+      const chip = this.vehicleChip(chipW, chipH);
+      chip.position.set(portrait ? 24 + chipW / 2 : titleR + 24 + chipW / 2, portrait ? B + 16 + 30 * u - 6 : row1);
+      R.addChild(chip);
+    }
     // budget ruler: right side of the bar in landscape, its own row in portrait
-    const mw = portrait ? W - 48 : Math.min(520 * u, W - (titleX + Math.max(this.title.width, 200 * u) + 40) - B - 30);
-    const mx = portrait ? 24 : W - 16 - B - 18 - mw;
+    const left = portrait ? 24 + chipW + 20 : 0;
+    const mw = portrait ? W - 24 - left : Math.min(520 * u, W - (titleR + 40 + (chipOn ? chipW + 24 : 0)) - B - 30);
+    const mx = portrait ? left : W - 16 - B - 18 - mw;
     const my = portrait ? B + 16 + 30 * u : row1 + 2 * u;
     this.meter = this.makeMeter(mx, my, mw, Math.round(14 * u));
     R.addChild(this.meter);
@@ -134,7 +165,9 @@ export class Hud {
     const stop = button('Edit bridge', () => g.stop(), { w: stopW, h: cellH - 12, iconName: 'edit' });
     stop.position.set(12 + stopW / 2, yb);
     const fastW = Math.max(tap(170 * u), 150);
-    this.fastBtn = button('Fast', () => { g.fast = !g.fast; this.refresh(); }, { w: fastW, h: cellH - 12, iconName: 'fast' });
+    // the speed is remembered, so it only needs setting once (tester round 2: the button
+    // appearing where Go was made the first click miss)
+    this.fastBtn = button('Fast', () => { g.fast = !g.fast; getSave().settings.fast = g.fast; persist(); this.refresh(); }, { w: fastW, h: cellH - 12, iconName: 'fast' });
     this.fastBtn.position.set(W - 12 - fastW / 2, yb);
     this.runLabel = text('', font(Math.round(20 * u), 13), CARD, { spacing: 3 });
     this.runLabel.position.set(portrait ? W / 2 : (12 + stopW + W - 12 - fastW) / 2, portrait ? by + bh * 0.22 : yb);
@@ -161,6 +194,7 @@ export class Hud {
     label.position.set(x, y - h / 2 - 5);
     const right = text(`BUDGET $${L.budget}`, fs, INK_DIM, { anchor: [1, 1], spacing: 2 });
     right.position.set(x + w, y - h / 2 - 5);
+    fitWidth(right, w * 0.45);
     c.addChild(g, label, right);
     const span = L.budget * 1.15;
     const fx = (v) => x + (w * Math.min(v, span)) / span;
@@ -193,7 +227,30 @@ export class Hud {
       g.moveTo(fx(L.budget), y - h / 2 - 7).lineTo(fx(L.budget), y + h / 2 + 7).stroke({ width: 4, color: REDPEN });
       label.text = cost > L.budget ? `$${cost}  OVER BUDGET` : `SPENT $${cost}`;
       label.style.fill = cost > L.budget ? REDPEN : UI_INK;
+      fitWidth(label, w - right.width - 16);
     };
+    return c;
+  }
+
+  /** A small blueprint swatch with the vehicles that cross and their weight. */
+  vehicleChip(w, h) {
+    const c = new Container();
+    c.addChild(blueChip(w, h));
+    const L = this.level;
+    const W = createWorld({ ...L }, { members: [], balloons: [] });
+    const g = new Graphics();
+    W.vehicles.forEach((v) => drawVehicle(g, W, v, 0));
+    const b = g.getLocalBounds();
+    const s = Math.min((w * 0.84) / b.width, (h * 0.5) / b.height);
+    g.scale.set(s);
+    g.position.set(-(b.x + b.width / 2) * s, -h * 0.16 - (b.y + b.height / 2) * s);
+    const heavy = Math.max(...L.vehicles.map((k) => VEHICLES[k].mass));
+    const n = L.vehicles.length;
+    const t = text(`${n > 1 ? n + ' x ' : ''}${(heavy / 1000).toFixed(1)} T`, font(Math.round(14 * layout.ui), 10.5), 0xeaf3ff, { spacing: 1 });
+    t.position.set(0, h * 0.3);
+    fitWidth(t, w - 10);
+    c.addChild(g, t);
+    pressable(c, w, h, () => this.g.toggleConvoy());
     return c;
   }
 
@@ -209,9 +266,12 @@ export class Hud {
     const price = key === 'erase' ? '' : key === 'balloon' ? `$${BALLOON.cost}` : `$${M.cost}/m`;
     let sample;
     // a paper tab; the sample sits on a small blueprint swatch, drawn exactly as on the sheet
+    // a short (sideways phone) cell is squat: a smaller swatch, but the price stays (tester
+    // round 2: price is the whole game)
     const short = layout.short;
-    const chip = blueChip(w * 0.78, h * (short ? 0.42 : 0.36));
-    chip.position.set(0, -h * (short ? 0.16 : 0.17));
+    const sy = -h * (short ? 0.22 : 0.17);
+    const chip = blueChip(w * 0.78, h * (short ? 0.34 : 0.36));
+    chip.position.set(0, sy);
     c.addChild(chip);
     if (key === 'erase' || key === 'balloon') {
       sample = icon(key, h * 0.26, key === 'balloon' ? 0xffa3b8 : 0xeaf3ff);
@@ -220,12 +280,12 @@ export class Hud {
       drawMember(sample, key, -0.8, 0, 0.8, 0, 0, { glow: false });
       sample.scale.set(Math.min((w * 0.6) / 102, (h * 0.26) / 30));
     }
-    // a short (sideways phone) cell drops the price line; the drag tag shows the price anyway
-    sample.position.set(0, -h * (short ? 0.16 : 0.17));
+    sample.position.set(0, sy);
+    if (short) sample.scale.set(sample.scale.x * 0.85);
     const t1 = text(name.toUpperCase(), font(Math.round(15 * u), 11.5), INK, { spacing: 1 });
-    t1.position.set(0, h * (short ? 0.27 : 0.14));
-    const t2 = text(short ? '' : price, font(Math.round(13 * u), 10.5), INK_DIM, { spacing: 1 });
-    t2.position.set(0, h * 0.34);
+    t1.position.set(0, h * (short ? 0.11 : 0.14));
+    const t2 = text(price, font(Math.round(13 * u), 10.5), INK_DIM, { spacing: 1 });
+    t2.position.set(0, h * (short ? 0.33 : 0.34));
     fitWidth(t1, w - 8);
     fitWidth(t2, w - 8);
     c.addChild(sample, t1, t2);
@@ -316,7 +376,7 @@ export class Hud {
   strip(c, msg, fill) {
     for (const ch of c.removeChildren()) ch.destroy();
     const { W } = layout;
-    const t = text(msg, font(Math.round(20 * layout.ui), 14), UI_INK, { wrap: Math.min(W - 60, 900), spacing: 1 });
+    const t = noteText(msg);
     const n = note(t.width + 40, t.height + 26, { fill });
     t.rotation = n.rotation;
     c.addChild(n, t);
@@ -326,20 +386,26 @@ export class Hud {
   showTip() {
     const tip = this.level.tip;
     if (!tip || this.g.model.members.length) return;
-    const prefix = layout.touch ? 'Tap' : 'Click';
-    this.strip(this.tipC, tip.replace(/^(Tap|Click)/, prefix).replace(/[‘’]/g, "'"), NOTE);
+    this.strip(this.tipC, tipText(tip), NOTE);
     this.tipC.alpha = 1;
+    this.tipC.hiding = false;
   }
 
   hideTip() {
-    if (this.tipC?.alpha) tween(this.tipC, { alpha: 0 }, { duration: 250 });
+    if (this.tipC?.alpha && !this.tipC.hiding) {
+      this.tipC.hiding = true;
+      tween(this.tipC, { alpha: 0 }, { duration: 250 });
+    }
   }
 
+  /** A note in the tip slot. It always wins over the tip (tester round 2). */
   toast(msg, ms = 1800) {
     const c = this.toastC;
     if (!c) return;
     killTweensOf(c);
+    killTweensOf(this.tipC);
     this.tipC.alpha = 0;
+    this.tipC.hiding = true;
     this.strip(c, msg, CARD);
     c.alpha = 1;
     tween(c, { alpha: 0 }, { delay: ms, duration: 400 });

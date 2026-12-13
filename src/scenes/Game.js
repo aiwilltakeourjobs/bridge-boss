@@ -5,7 +5,7 @@
 // The Hud (toolbar, budget meter) is drawn on top and calls the methods marked "Hud API".
 // The bridge lives in BridgeModel and is saved after every edit, so a reload or a rotation
 // never loses it.
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, Matrix, RenderTexture, Sprite } from 'pixi.js';
 import cg from '@cg';
 import { PPM, INK, INK_DIM, CYAN, RED, AMBER, PAPER_DEEP, PAPER, PENCIL } from '../config.js';
 import { drawDesk, drawProps, drawTape, drawShadow, sheetOutline } from '../render/desk.js';
@@ -25,9 +25,46 @@ import { getSave, saveBridge } from '../save.js';
 import { sfx, haptic, duckMusic } from '../sound.js';
 import { text, panel, fitWidth } from '../ui.js';
 import { after, tween } from '../tween.js';
-import { Hud } from './Hud.js';
+import { Hud, tipText, noteHeight } from './Hud.js';
 
-const PREVIEW_TICKS = 100; // self-weight stress preview: ~1.7 s of sim without vehicles
+const PREVIEW_TICKS = 100;
+
+/**
+ * Does a road (planks or steel deck) join cliff edge a to cliff edge b? Null if so, else where
+ * the road from a stops (its furthest point) and b.
+ */
+function roadGapOf(members, a, b) {
+  const k = (x, y) => `${x},${y}`;
+  const adj = new Map();
+  for (const m of members) {
+    if (!MATERIALS[m.m]?.road) continue;
+    const p = k(m.x1, m.y1), q = k(m.x2, m.y2);
+    if (!adj.has(p)) adj.set(p, []);
+    if (!adj.has(q)) adj.set(q, []);
+    adj.get(p).push([m.x2, m.y2]);
+    adj.get(q).push([m.x1, m.y1]);
+  }
+  let far = { x: a[0], y: a[1] };
+  const seen = new Set([k(a[0], a[1])]);
+  const todo = [[a[0], a[1]]];
+  while (todo.length) {
+    const [x, y] = todo.pop();
+    if (x === b[0] && y === b[1]) return null;
+    if (x > far.x) far = { x, y };
+    for (const [nx, ny] of adj.get(k(x, y)) || []) {
+      if (!seen.has(k(nx, ny))) { seen.add(k(nx, ny)); todo.push([nx, ny]); }
+    }
+  }
+  return { from: far, to: { x: b[0], y: b[1] } };
+}
+
+/** Add a dashed circle to g's path (the caller strokes). */
+function dashedCircle(g, cx, cy, r, on, off) {
+  const step = (on + off) / r, da = on / r;
+  for (let a = 0; a < Math.PI * 2 - 1e-6; a += step) {
+    g.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r).arc(cx, cy, r, a, Math.min(a + da, Math.PI * 2));
+  }
+} // self-weight stress preview: ~1.7 s of sim without vehicles
 
 export class GameScene {
   constructor(data) {
@@ -46,11 +83,12 @@ export class GameScene {
     this.pulses = []; // rings where a member just connected
     this.flashJoints = 0; // joints flash after a press that missed them
     this.weak = []; // hint: ids of members that break or work too hard in a test of this bridge
-    this.hintCount = 0; // key members of the 3-star bridge shown so far (one more per Hint)
+    this.hintCount = 0; // Hint presses on this level
+    this.hintKeys = []; // key members of a 3-star bridge shown so far (one more per Hint); fixed, so a mark never jumps while you edit
     this.over = []; // Improve it: pricey members that carried little load
     this.runPeaks = new Map(); // member id -> peak stress in the current / last test
     this.follow = true; // portrait test: the camera follows the lead vehicle
-    this.fast = false;
+    this.fast = !!s.settings.fast; // remembered between runs and levels (tester round 2)
     s.next = this.n;
 
     this.root = new Container();
@@ -64,11 +102,15 @@ export class GameScene {
     this.world = new Container();
     this.root.addChild(this.world);
     this.shadowG = new Graphics();
-    this.paper = new Container();
+    // the paper is its own render group, so the touch magnifier can draw it again into a
+    // texture; the clip to the sheet's outline sits on a wrapper round it
+    this.paper = new Container({ isRenderGroup: true });
+    this.paperClip = new Container();
+    this.paperClip.addChild(this.paper);
     this.paperMask = new Graphics();
     this.tapeG = new Graphics();
-    this.world.addChild(this.shadowG, this.paper, this.paperMask, this.tapeG);
-    this.paper.mask = this.paperMask;
+    this.world.addChild(this.shadowG, this.paperClip, this.paperMask, this.tapeG);
+    this.paperClip.mask = this.paperMask;
     // style B: each world has its own tint; the scenery lives on the sheet behind the bridge
     this.theme = themeFor(this.level);
     const add = (parent = this.paper) => parent.addChild(new Graphics());
@@ -98,7 +140,7 @@ export class GameScene {
     // screen-space labels (they keep their size whatever the zoom)
     this.labels = new Container();
     this.root.addChild(this.labels);
-    this.convoy = new Container(); // portrait: what is coming across, in the space above the sheet
+    this.convoy = new Container(); // phones: what is coming across (opened from the HUD's vehicle chip)
     this.root.addChild(this.convoy);
     this.flashG = new Graphics();
     this.root.addChild(this.flashG);
@@ -141,20 +183,35 @@ export class GameScene {
     // follows the lead vehicle in from the bank (tester round 1).
     // A phone on its side (a short view) is tight too, and also fits from just under the
     // banks rather than the river bed: the view can pan down to the water.
-    const wide = { x0: Math.min(a.x0 - 1, L.start - 4.2), x1: Math.max(a.x1 + 1, L.finish + 0.5) };
+    const wide = { x0: Math.min(a.x0 - 1, L.start - 4.2), x1: Math.max(a.x1 + 1, L.finish + 2.5) };
     const short = layout.short; // a phone on its side
     const tight = layout.portrait || short;
-    const low = Math.min(...L.anchors.map((p) => p[1]));
     this.bounds = {
       x0: tight ? a.x0 - 0.3 : wide.x0,
       x1: tight ? a.x1 + 0.3 : wide.x1,
-      y0: short ? Math.max(L.water - 0.5, low - 2.5) : L.water - (tight ? 0.5 : 0.7),
-      y1: a.y1 + (tight ? 0.3 : 0.5),
+      // the water line always shows (tester round 2: a sideways phone cropped the river)
+      y0: L.water - (tight ? 0.45 : 0.7),
+      // the vehicle on the bank fits too, roof included (tester round 2: L11's van was cut off)
+      y1: Math.max(a.y1 + (tight ? 0.3 : 0.5), L.terrain.left[L.terrain.left.length - 2][1] + (tight ? 2.4 : 2.8)),
     };
     this.panBounds = { x0: Math.min(this.bounds.x0, wide.x0), x1: Math.max(this.bounds.x1, wide.x1), y0: Math.min(this.bounds.y0, L.water - 0.7), y1: this.bounds.y1 };
-    // the paper: a little beyond everything the camera can show, down past the cut ground
+    // the tip slot (tester round 2: tips covered the car and the very metre they described):
+    // the camera keeps a band at the top of the view clear of the building area, for the
+    // level's tip and the toasts
+    this.slot = L.tip ? noteHeight(tipText(L.tip)) + 30 : 0;
+    // the paper: a little beyond everything the camera can show, down past the cut ground.
+    // On a phone the sheet fills the whole view (no desk band above it, tester round 2).
     const pb = this.panBounds;
-    this.sheet = { x0: pb.x0 - 0.25, x1: pb.x1 + 0.25, y0: L.water - 7.5, y1: pb.y1 + 0.3 };
+    const v = layout.view, z0 = this.fitZoom();
+    const { vh, bh, shift } = this.fitSpace(z0);
+    const viewTop = this.bounds.y0 + (this.slot + vh / 2 + bh / 2 + shift) / (PPM * z0);
+    this.sheet = { x0: pb.x0 - 0.25, x1: pb.x1 + 0.25, y0: L.water - 7.5, y1: Math.max(pb.y1 + 0.3, viewTop + 0.6) };
+    if (tight) {
+      // and reaches past both sides of the view, so no edge of it shows
+      const half = v.w / 2 / (PPM * z0) + 0.6, mid = (this.bounds.x0 + this.bounds.x1) / 2;
+      this.sheet.x0 = Math.min(this.sheet.x0, mid - half);
+      this.sheet.x1 = Math.max(this.sheet.x1, mid + half);
+    }
     this.frameZ = 0;
     this.scenery = new Scenery(L, this.theme, this.bounds, this.sheet, motion.lite);
   }
@@ -179,29 +236,33 @@ export class GameScene {
     drawTape(t, X(S.x1) - ins, Y(S.y1) + ins, tw, th, 0.75, 2);
     drawTape(t, X(S.x0) + ins, Y(S.y0) - ins, tw, th, 0.75, 3);
     drawTape(t, X(S.x1) - ins, Y(S.y0) - ins, tw, th, -0.75, 4);
-    if (layout.portrait) {
-      // the corners are off a phone's screen: two more strips along the visible top edge
-      const b = this.bounds;
-      drawTape(t, X(b.x0 + 0.9), Y(S.y1), tw * 0.8, th, 0.08, 5);
-      drawTape(t, X(b.x1 - 0.9), Y(S.y1), tw * 0.8, th, -0.1, 6);
-    }
   }
 
-  /** The desk (screen space), with props in the free strip above the sheet on a phone. */
+  /** The desk (screen space). On a phone the sheet covers the whole view, so no props. */
   drawDesk() {
     this.deskG.clear();
     drawDesk(this.deskG, 0, 0, layout.W, layout.H, { seed: 11, board: Math.round(layout.H / 5) });
     this.propsG.clear();
-    const room = this.topSpace || 0;
-    if (layout.portrait && room > 120) {
-      const free = room - (this.convoyH || 0) - 30;
-      if (free > 80) drawProps(this.propsG, 20, layout.view.y + 10, layout.W - 40, free, this.n);
-    }
   }
 
+  /** Zoom that fits the bounds into the view under the tip slot. */
   fitZoom() {
     const b = this.bounds, v = layout.view;
-    return Math.min(v.w / ((b.x1 - b.x0) * PPM), v.h / ((b.y1 - b.y0) * PPM));
+    return Math.min(v.w / ((b.x1 - b.x0) * PPM), (v.h - (this.slot || 0)) / ((b.y1 - b.y0) * PPM));
+  }
+
+  /**
+   * At zoom z: the view's height under the tip slot, the bounds' height on screen, and how far
+   * the bounds sit below the middle of that space. A phone held upright sits the building
+   * area low, near the thumbs and the toolbar, with the sky above it.
+   */
+  fitSpace(z) {
+    const b = this.bounds, v = layout.view;
+    const vh = v.h - (this.slot || 0);
+    const bh = (b.y1 - b.y0) * PPM * z;
+    const spare = vh - bh;
+    const shift = layout.portrait && spare > 0 ? Math.max(0, spare / 2 - 40) : 0;
+    return { vh, bh, shift };
   }
 
   get zoom() { return this.world.scale.x; }
@@ -219,12 +280,10 @@ export class GameScene {
     this.pan.y = loY > hiY ? 0 : Math.max(loY, Math.min(hiY, this.pan.y));
     const cx = X((b.x0 + b.x1) / 2) + this.pan.x, cy = Y((b.y0 + b.y1) / 2) + this.pan.y;
     this.world.scale.set(z);
+    // the bounds' middle sits in the middle of the view under the tip slot (lower on a phone)
+    const { vh, shift } = this.fitSpace(this.fitZoom());
     this.camX = v.x + v.w / 2 - cx * z;
-    this.camY = v.y + v.h / 2 - cy * z;
-    // portrait: sit the sheet on the toolbar; the free strip above holds the convoy card
-    const spare = v.h - (b.y1 - b.y0) * PPM * z;
-    this.topSpace = layout.portrait && spare > 0 ? spare : 0;
-    this.camY += this.topSpace / 2;
+    this.camY = v.y + (this.slot || 0) + vh / 2 + shift - cy * z;
     // labels of marks keep their screen size
     for (const c of this.marks.children) c.scale.set(1 / z);
     if (Math.abs(z - this.frameZ) > 1e-6) this.drawFrame(z);
@@ -241,22 +300,31 @@ export class GameScene {
     this.hud?.build();
   }
 
+  /** Hud API: the vehicle chip was tapped. Opens (or closes) the convoy card. */
+  toggleConvoy(open = !this.convoyOpen) {
+    this.convoyOpen = open && this.mode === 'build';
+    this.cancelConvoy?.();
+    this.cancelConvoy = this.convoyOpen ? after(4500, () => this.toggleConvoy(false)) : null;
+    this.drawConvoy();
+  }
+
   /**
-   * Portrait, building: the vehicles that will cross, drawn large in the free space above the
-   * sheet with their names and weights (tester round 1: the vehicle started off-screen).
+   * A phone (where the vehicles wait off the screen): the vehicles that will cross, drawn large
+   * on a scrap of blueprint with their names and weights. Opened from the vehicle chip in the
+   * HUD (tester round 2: the always-on card took 40% of the screen).
    */
   drawConvoy() {
     for (const c of this.convoy.removeChildren()) c.destroy({ children: true });
     this.convoyH = 0;
-    const room = this.topSpace || 0;
-    this.convoy.visible = this.mode === 'build';
-    if (!layout.portrait || room < 200) return;
+    this.convoy.visible = this.mode === 'build' && !!this.convoyOpen;
+    if (!this.convoy.visible) return;
+    const room = Math.min(layout.view.h * 0.45, 340);
     const W = createWorld({ ...this.level }, { members: [], balloons: [] });
     const g = new Graphics();
     W.vehicles.forEach((v) => drawVehicle(g, W, v, 0));
     const b = g.getLocalBounds();
-    const pw = layout.W - 48;
-    const ph = Math.min(room - 40, 300);
+    const pw = Math.min(layout.W - 48, 640);
+    const ph = room;
     const counts = {};
     for (const k of this.level.vehicles) counts[k] = (counts[k] || 0) + 1;
     const names = Object.entries(counts).map(([k, n]) => `${n > 1 ? n + ' x ' : ''}${VEHICLES[k].name} ${(VEHICLES[k].mass / 1000).toFixed(1)} T`).join(' + ');
@@ -284,7 +352,13 @@ export class GameScene {
     this.convoy.addChild(scrap, inner);
     this.convoy.rotation = 0.012;
     this.convoyH = scrapH;
-    this.convoy.position.set(layout.W / 2, layout.view.y + room - scrapH / 2 - 14);
+    // under the tip slot when there is room for it (a phone held upright), else over the tip
+    const tipShowing = this.hud?.tipC?.alpha > 0.5;
+    const under = tipShowing && layout.view.h - this.slot > scrapH * 2.2;
+    if (tipShowing && !under) this.hud.hideTip();
+    this.convoy.position.set(layout.W / 2, layout.view.y + (under ? this.slot : 0) + 16 + scrapH / 2);
+    this.convoy.alpha = 0;
+    tween(this.convoy, { alpha: 1 }, { duration: 160 });
   }
 
   /** Metres under a point in game px. */
@@ -366,6 +440,7 @@ export class GameScene {
   onDown(e) {
     // only presses on empty space reach the world (buttons and bars stop propagation)
     if (e.target !== app.root || this.blocked) { this.drag = null; return; }
+    if (this.convoyOpen) this.toggleConvoy(false);
     const p = this.gp(e);
     this.pointers.set(e.pointerId, p);
     if (this.pointers.size >= 2) {
@@ -381,7 +456,8 @@ export class GameScene {
     if (e.button === 2) { this.drag = { ...base, kind: 'rpan', w }; return; }
     if (this.tool === 'erase') { this.drag = { ...base, kind: 'erase', w }; return; }
     if (this.tool === 'balloon') { this.drag = { ...base, kind: 'balloon', w }; return; }
-    const j = this.jointAt(w, e.pointerType === 'mouse' ? 24 : 44);
+    // a press near a joint starts from it (tester round 2: near misses only got a toast)
+    const j = this.jointAt(w, e.pointerType === 'mouse' ? 34 : 46, 0.7);
     if (j) {
       this.drag = { ...base, kind: 'build', j, end: null };
       this.hud?.hideTip();
@@ -446,6 +522,12 @@ export class GameScene {
     }
     if (x === j.x && y === j.y) return null;
     const c = this.model.check(j.x, j.y, x, y, this.tool, true);
+    // too long for one member: a run of equal members along the drag (tester round 2: long
+    // decks came out as uneven pieces, and a sloped road as a hump)
+    if (!c.ok && c.why === 'long') {
+      const path = this.model.path(j.x, j.y, x, y, this.tool);
+      if (path) return { x, y, ok: true, why: '', path };
+    }
     return { x, y, ok: c.ok, why: c.why };
   }
 
@@ -471,7 +553,7 @@ export class GameScene {
     if (this.mode !== 'build' || this.blocked) return;
     if (dr.kind === 'build') {
       if (dr.end?.ok) this.addMember(dr.j, dr.end);
-      else if (dr.end) { sfx('error', { volume: 0.5 }); this.hud?.toast(this.whyText(dr.end.why)); }
+      else if (dr.end) this.reject(dr.j, dr.end, dr.end.why);
       else if (!dr.moved) this.hud?.toast(`Drag from a joint to build a ${MATERIALS[this.tool].name.toLowerCase()}`);
     } else if (dr.kind === 'miss') {
       if (!dr.moved) this.hud?.toast('Start on a joint: drag from a red or white circle');
@@ -494,6 +576,7 @@ export class GameScene {
 
   clearDrag() {
     this.gDrag.clear();
+    if (this.loupe) this.loupe.visible = false;
     this.labels.removeChildren().forEach((c) => c.destroy());
     this.hoverKey = null;
   }
@@ -558,8 +641,8 @@ export class GameScene {
   // ------------------------------------------------------------ build
 
   /** The joint nearest to w within `css` CSS px (and at least 0.5 m). */
-  jointAt(w, css = 26) {
-    const r = Math.max(0.5, this.metresFor(css));
+  jointAt(w, css = 26, min = 0.5) {
+    const r = Math.max(min, this.metresFor(css));
     let best = null, bd = r * r;
     for (const j of this.model.joints()) {
       const d = (j.x - w.x) ** 2 + (j.y - w.y) ** 2;
@@ -583,23 +666,37 @@ export class GameScene {
   }
 
   addMember(j, end) {
-    const r = this.model.add(j.x, j.y, end.x, end.y, this.tool);
+    const pts = end.path || [j, end];
+    const r = end.path ? this.model.addPath(pts, this.tool) : this.model.add(j.x, j.y, end.x, end.y, this.tool);
     if (!r.ok) {
-      if (r.why !== 'same') { sfx('error', { volume: 0.5 }); this.hud?.toast(this.whyText(r.why)); }
+      if (r.why !== 'same') this.reject(j, end, r.why);
       return;
     }
     sfx(`build${1 + Math.floor(Math.random() * 3)}`, { volume: 0.6 });
     haptic(8);
-    if (!motion.reduced) this.drawIns.set(memberId({ x1: j.x, y1: j.y, x2: end.x, y2: end.y }), 0);
+    for (let i = 0; i < pts.length - 1; i++) {
+      // each piece of a run draws in after the one before it
+      if (!motion.reduced) this.drawIns.set(memberId({ x1: pts[i].x, y1: pts[i].y, x2: pts[i + 1].x, y2: pts[i + 1].y }), -0.08 * i);
+    }
     this.changed();
-    this.pulse(j.x, j.y);
-    this.pulse(end.x, end.y);
+    for (const q of pts) this.pulse(q.x, q.y);
     if (this.model.cost() > this.level.budget) this.hud?.toast("Over budget: you can test it, but it won't count");
+  }
+
+  /**
+   * A drag that can't be built: the red ghost stays a moment and blinks where it was, the
+   * phone buzzes, and the reason shows in the tip slot (tester round 2: drags failed silently).
+   */
+  reject(j, end, why) {
+    sfx('error', { volume: 0.5 });
+    haptic([18, 40, 18]);
+    this.rejectFx = { x1: j.x, y1: j.y, x2: end.x, y2: end.y, m: this.tool, t: 0 };
+    this.hud?.toast(this.whyText(why));
   }
 
   whyText(why) {
     return {
-      long: `Too long: a ${MATERIALS[this.tool]?.name.toLowerCase() || 'member'} reaches ${MATERIALS[this.tool]?.maxLen ?? ''} m at most`,
+      long: `Too long: a ${MATERIALS[this.tool]?.name.toLowerCase() || 'member'} reaches ${MATERIALS[this.tool]?.maxLen ?? ''} m at most. Inside the circle it fits`,
       ground: "You can't build inside the ground",
       area: 'Outside the building area',
       start: 'Start from a joint',
@@ -628,7 +725,9 @@ export class GameScene {
   /** After every edit: save, refresh the stress preview, the meter and the buttons. */
   changed() {
     saveBridge(this.n, this.model.text());
+    // marks from the last test or hint describe the old bridge: they go (tester round 2)
     this.broken.clear();
+    this.weak = [];
     this.over = [];
     this.refreshPreview();
     this.dirty = true;
@@ -667,11 +766,14 @@ export class GameScene {
     this.hintCount++;
     this.weak = weakSpots(this.level, this.model.text());
     const keys = keyMembers(this.level, this.model.text());
+    const shown = new Set(this.hintKeys.map((k) => `${k.id}|${k.m}`));
+    const next = keys.find((k) => !shown.has(`${k.id}|${k.m}`));
+    if (next) this.hintKeys.push(next);
     const parts = [];
-    if (this.weak.length) parts.push(`Red: ${this.weak.length === 1 ? 'a member that fails' : 'members that fail'} in a test`);
-    if (keys.length) parts.push('Dashed: a key member of a 3-star bridge. Hint again for another');
-    else parts.push('You have every key member. Try removing what the cars never touch');
-    this.hud?.toast(parts.join('. ') + '.', 4200);
+    if (this.weak.length) parts.push('Red: breaks in a test');
+    if (keys.length) parts.push('Dashed: build this. Hint again for more');
+    else parts.push('You have every key member. Remove what the cars never touch');
+    this.hud?.toast(parts.join('. ') + '.', 3600);
     sfx('star', { volume: 0.5 });
     this.dirty = true;
   }
@@ -682,8 +784,8 @@ export class GameScene {
     this.dirty = true;
     if (this.over.length) {
       const save = this.over.reduce((a, o) => a + o.cost, 0);
-      this.hud?.toast(`Amber: $${save} of members doing little work. Remove one, or use a cheaper material.`, 4200);
-    } else this.hud?.toast('Every member works hard. For 3 stars, try a different shape: fewer, longer members, or ropes.', 4200);
+      this.hud?.toast(`Amber: $${save} of lazy members. Remove or swap them.`, 3600);
+    } else this.hud?.toast('Every member works hard. For 3 stars, try another shape.', 3600);
   }
 
   /** Run the bridge without vehicles for a moment: how hard each member works under its own weight. */
@@ -714,9 +816,23 @@ export class GameScene {
       sfx('error', { volume: 0.5 });
       return;
     }
+    // no road joins the banks: say so, and show where it stops (tester round 2: the run used
+    // to start anyway and fail with "bridge collapsed")
+    const gap = replay ? null : this.roadGap();
+    if (gap) {
+      sfx('error', { volume: 0.5 });
+      haptic([18, 40, 18]);
+      this.gapFx = { ...gap, t: 0 };
+      this.hud?.toast('No road reaches the far bank yet. Join the planks up to the red joint.', 2600);
+      return;
+    }
     this.cancelDrag();
     this.mode = 'test';
     this.replaying = replay;
+    // hint ghosts, red crosses and Improve tags belong to the build view: none float over
+    // the test or the replay (tester round 2)
+    this.gHint.clear();
+    for (const c of this.marks.removeChildren()) c.destroy({ children: true });
     this.W = createWorld(this.level, parseBridge(this.model.text()));
     this.acc = 0;
     this.speed = 1;
@@ -732,9 +848,18 @@ export class GameScene {
     this.slowFrom = replay && this.lastFirstBreak ? this.lastFirstBreak.time - 0.6 : Infinity;
     if (!replay) sfx('go', { volume: 0.6 });
     this.redrawStatic();
-    this.convoy.visible = false;
+    this.toggleConvoy(false);
     this.flash(INK, 0.25);
     this.hud?.refresh();
+  }
+
+  /** Where the road stops short of the far bank (null if it gets there, or the level's own
+   *  3-star bridge doesn't join the banks with road: cars drop in, balloons...). */
+  roadGap() {
+    const t = this.level.terrain;
+    const a = t.left[t.left.length - 2], b = t.right[1];
+    if (this.roadRule == null) this.roadRule = !roadGapOf(parseBridge(this.level.ref).members, a, b);
+    return this.roadRule ? roadGapOf(this.model.members, a, b) : null;
   }
 
   // Hud API: back to building (the bridge is unchanged)
@@ -753,11 +878,10 @@ export class GameScene {
       this.celebrate = null;
       this.applyCamera();
     }
-    if (layout.portrait && this.zoomMul === 1) { this.pan.x = 0; this.applyCamera(); }
+    if ((layout.portrait || layout.short) && this.zoomMul === 1) { this.pan.x = 0; this.applyCamera(); }
     this.particles.list.length = 0;
     this.gVeh.clear();
     this.redrawStatic();
-    this.convoy.visible = true;
     this.hud?.refresh();
   }
 
@@ -778,6 +902,7 @@ export class GameScene {
     // members drawn in like a pen stroke (~150 ms)
     if (this.drawIns.size) {
       for (const [id, a] of this.drawIns) { if (a + dt >= 0.15) this.drawIns.delete(id); else this.drawIns.set(id, a + dt); }
+      // (a run's later pieces start below zero: they wait their turn)
       this.dirty = true;
     }
     if (this.mode === 'test') { this.followVehicle(dt); this.celebrateCam(dt); this.drawTest(); }
@@ -862,9 +987,9 @@ export class GameScene {
     this.applyCamera();
   }
 
-  /** Portrait: keep the lead vehicle in view while it drives in and across. */
+  /** Phones (tight framing): keep the lead vehicle in view while it drives in and across. */
   followVehicle(dt) {
-    if (!layout.portrait || !this.follow || !this.W) return;
+    if (!(layout.portrait || layout.short) || !this.follow || !this.W) return;
     const W = this.W;
     const v = W.vehicles.find((q) => !q.done) || W.vehicles[W.vehicles.length - 1];
     if (!v) return;
@@ -889,6 +1014,27 @@ export class GameScene {
     for (const p of this.pulses) {
       const k = p.t / 0.45;
       g.circle(X(p.x), Y(p.y), PPM * (0.18 + 0.45 * k)).stroke({ width: 5, color: CYAN, alpha: 1 - k });
+    }
+    const gf = this.gapFx;
+    if (gf) {
+      gf.t += dt;
+      if (gf.t > 1.6 || this.mode !== 'build') this.gapFx = null;
+      else {
+        const a = Math.sin(gf.t * 14) > -0.3 ? 1 : 0.3;
+        drawMember(g, 'road', gf.from.x, gf.from.y, gf.to.x, gf.to.y, 0, { ghost: true, color: RED, width: 0.1, alpha: a });
+        g.circle(X(gf.to.x), Y(gf.to.y), PPM * (0.3 + 0.1 * Math.sin(gf.t * 9))).stroke({ width: 5, color: RED, alpha: a });
+        g.circle(X(gf.from.x), Y(gf.from.y), PPM * 0.3).stroke({ width: 5, color: RED, alpha: a });
+      }
+    }
+    const rj = this.rejectFx;
+    if (rj) {
+      rj.t += dt;
+      if (rj.t > 0.75 || this.mode !== 'build') this.rejectFx = null;
+      else {
+        const a = (Math.sin(rj.t * 26) > -0.2 ? 1 : 0.25) * (1 - rj.t / 0.75);
+        drawMember(g, rj.m, rj.x1, rj.y1, rj.x2, rj.y2, 0, { ghost: true, color: RED, width: 0.11, alpha: a });
+        g.circle(X(rj.x2), Y(rj.y2), PPM * 0.3).stroke({ width: 5, color: RED, alpha: a });
+      }
     }
     if (this.flashJoints > 0 && this.mode === 'build') {
       this.flashJoints -= dt;
@@ -969,7 +1115,7 @@ export class GameScene {
       this.celebrate = { t: 0, zoomMul: this.zoomMul, px: this.pan.x, py: this.pan.y };
     }
     duckMusic(2200);
-    this.cancelResult = after(win ? 900 : 1700, () => {
+    this.cancelResult = after(win ? 700 : 1700, () => {
       this.cancelResult = null;
       if (this.mode !== 'test' || this.W !== W) return;
       this.finish(W);
@@ -981,9 +1127,12 @@ export class GameScene {
     const L = this.level;
     const win = W.result === 'win';
     const over = cost > L.budget;
-    const stars = win && !over ? (cost <= L.stars[0] ? 3 : cost <= L.stars[1] ? 2 : 1) : 0;
+    // the vehicles got across, but something snapped on the way: one star at most (tester
+    // round 2: an unsupported ramp that cracked under the car took 3 stars on L9)
+    const snapped = win && !!W.firstBreak;
+    const stars = win && !over ? (snapped ? 1 : cost <= L.stars[0] ? 3 : cost <= L.stars[1] ? 2 : 1) : 0;
     this.testedOnce = true;
-    openOverlay('result', { level: this.n, win, over, stars, cost, reason: W.reason, replay: this.replaying });
+    openOverlay('result', { level: this.n, win, over, stars, cost, snapped, reason: W.reason, replay: this.replaying });
   }
 
   // ------------------------------------------------------------ drawing
@@ -1000,7 +1149,7 @@ export class GameScene {
       const raw = this.preview.get(id) || 0;
       const s = raw > 1 ? 1 : Math.max(0, (raw - 0.25) / 0.75);
       const age = this.drawIns.get(id);
-      drawMember(g, mem.m, mem.x1, mem.y1, mem.x2, mem.y2, s, { glow: false, progress: age == null ? 1 : age / 0.15 });
+      drawMember(g, mem.m, mem.x1, mem.y1, mem.x2, mem.y2, s, { glow: false, progress: age == null ? 1 : Math.max(0, age) / 0.15 });
       if (this.broken.has(id)) {
         // broke in the last test: a red cross at the middle
         const cx = X((mem.x1 + mem.x2) / 2), cy = Y((mem.y1 + mem.y2) / 2), r = PPM * 0.22;
@@ -1040,14 +1189,21 @@ export class GameScene {
     g.clear();
     this.labels.removeChildren().forEach((c) => c.destroy());
     const dr = this.drag;
-    g.circle(X(dr.j.x), Y(dr.j.y), PPM * 0.34).stroke({ width: 4, color: CYAN });
-    if (!dr.end) return;
     const M = MATERIALS[this.tool];
+    // the reach of one member: a dashed circle round the start (anything inside fits in one
+    // piece; past it the drag lays a run of equal pieces where the grid allows)
+    dashedCircle(g, X(dr.j.x), Y(dr.j.y), M.maxLen * PPM, PPM * 0.22, PPM * 0.14);
+    g.stroke({ width: 2.5 / Math.max(0.4, this.zoom), color: CYAN, alpha: 0.45 });
+    g.circle(X(dr.j.x), Y(dr.j.y), PPM * 0.34).stroke({ width: 4, color: CYAN });
+    if (!dr.end) { this.drawLoupe(p, this.toWorld(p)); return; }
     const mem = { x1: dr.j.x, y1: dr.j.y, x2: dr.end.x, y2: dr.end.y, m: this.tool };
     const ok = dr.end.ok;
     const col = ok ? CYAN : RED;
-    if (ok) drawMember(g, this.tool, mem.x1, mem.y1, mem.x2, mem.y2, 0, { alpha: 0.9 });
-    else drawMember(g, this.tool, mem.x1, mem.y1, mem.x2, mem.y2, 0, { ghost: true, color: RED, width: 0.09 });
+    const pts = dr.end.path || [dr.j, dr.end];
+    if (ok) {
+      for (let i = 0; i < pts.length - 1; i++) drawMember(g, this.tool, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, 0, { alpha: 0.9 });
+      for (let i = 1; i < pts.length - 1; i++) g.circle(X(pts[i].x), Y(pts[i].y), PPM * 0.15).stroke({ width: 3, color: CYAN });
+    } else drawMember(g, this.tool, mem.x1, mem.y1, mem.x2, mem.y2, 0, { ghost: true, color: RED, width: 0.09 });
     // the end: a ring, filled when it lands on a joint that is already there
     const onJoint = this.model.isJoint(dr.end.x, dr.end.y);
     if (onJoint && ok) g.circle(X(dr.end.x), Y(dr.end.y), PPM * 0.24).fill({ color: CYAN, alpha: 0.5 });
@@ -1055,21 +1211,69 @@ export class GameScene {
     // a dimension line along the new member, as on a drawing
     const off = (mem.x2 >= mem.x1 ? -1 : 1) * PPM * 0.55;
     drawDimension(g, X(mem.x1), Y(mem.y1), X(mem.x2), Y(mem.y2), off, col, 2.5 / Math.max(0.4, this.zoom));
+    // the live tag: length and price (a run: how many pieces of what length)
+    const n = pts.length - 1;
     const len = memberLength(mem);
-    const exists = this.model.findMember(mem.x1, mem.y1, mem.x2, mem.y2) >= 0;
-    const price = memberCost(this.tool, len);
+    const one = len / n;
+    const exists = n === 1 && this.model.findMember(mem.x1, mem.y1, mem.x2, mem.y2) >= 0;
+    const price = memberCost(this.tool, one) * n;
     const label = ok
-      ? `${len.toFixed(2)} m · $${price}${exists ? ' · replace' : ''}`
+      ? `${n > 1 ? n + ' x ' : ''}${one.toFixed(2)} m · $${price}${exists ? ' · replace' : ''}`
       : dr.end.why === 'long' ? `${len.toFixed(2)} m · max ${M.maxLen} m` : this.whyText(dr.end.why);
     const t = text(label.toUpperCase(), font(22, 14), PAPER_DEEP, { spacing: 2 });
     const bg = panel(t.width + 26, t.height + 14, { fill: col, alpha: 1, stroke: col, c: 8, inner: false });
     const c = new Container();
     c.addChild(bg, t);
-    // above the finger (well clear of it on touch) / cursor
     const s = this.toScreen(dr.end.x, dr.end.y);
-    const lift = layout.touch ? 120 / layout.k : 44;
-    c.position.set(Math.max(c.width / 2 + 6, Math.min(layout.W - c.width / 2 - 6, s.x)), Math.max(layout.top + 30, s.y - lift));
+    if (this.drawLoupe(p, dr.end)) {
+      // on touch the tag hangs under the magnifier, both clear of the thumb
+      c.position.set(this.loupe.x, this.loupe.y + this.loupe.r + c.height / 2 + 8);
+    } else {
+      c.position.set(s.x, s.y - 44);
+    }
+    c.x = Math.max(c.width / 2 + 6, Math.min(layout.W - c.width / 2 - 6, c.x));
+    c.y = Math.max(layout.top + c.height / 2 + 6, c.y);
     this.labels.addChild(c);
+  }
+
+  /**
+   * Touch: a magnifier above the finger showing the sheet round the drag's end at twice the
+   * zoom, so the thumb never hides the joint it is aiming for (tester round 2). Returns
+   * whether it is showing.
+   */
+  drawLoupe(p, w) {
+    if (!layout.touch) return false;
+    const r = Math.round(78 / layout.k), D = r * 2;
+    if (!this.loupe || this.loupe.r !== r) {
+      this.loupe?.destroy({ children: true });
+      this.loupeRT?.destroy(true);
+      this.loupeRT = RenderTexture.create({ width: D, height: D, resolution: Math.min(2, layout.k * (window.devicePixelRatio || 1)) });
+      const L = new Container();
+      const sp = new Sprite(this.loupeRT);
+      sp.anchor.set(0.5);
+      const mask = new Graphics().circle(0, 0, r).fill({ color: 0xffffff });
+      sp.mask = mask;
+      const rim = new Graphics();
+      rim.circle(3, 6, r + 4).fill({ color: 0x000000, alpha: 0.25 });
+      rim.circle(0, 0, r + 4).fill({ color: PAPER_DEEP });
+      const ring = new Graphics();
+      ring.circle(0, 0, r).stroke({ width: 4, color: INK });
+      ring.moveTo(-10, 0).lineTo(10, 0).moveTo(0, -10).lineTo(0, 10).stroke({ width: 2, color: INK, alpha: 0.7 });
+      L.addChild(rim, sp, mask, ring);
+      L.r = r;
+      this.loupe = L;
+      this.root.addChild(L);
+    }
+    const L = this.loupe;
+    L.visible = true;
+    const z2 = this.zoom * 2;
+    const m = new Matrix().scale(z2, z2).translate(r - X(w.x) * z2, r - Y(w.y) * z2);
+    app.pixi.renderer.render({ container: this.paper, target: this.loupeRT, clear: true, transform: m });
+    // above the finger; below it when the finger is near the top of the screen
+    const lift = r + 70 / layout.k;
+    const above = p.y - lift - r > layout.top;
+    L.position.set(Math.max(r + 8, Math.min(layout.W - r - 8, p.x)), above ? p.y - lift : p.y + lift);
+    return true;
   }
 
   /** Hint and Improve marks, drawn over the bridge. */
@@ -1093,14 +1297,21 @@ export class GameScene {
       if (!m) continue;
       g.moveTo(X(m.x1), Y(m.y1)).lineTo(X(m.x2), Y(m.y2)).stroke({ width: PPM * 0.34, color: RED, alpha: 0.45, cap: 'round' });
     }
-    // key members of a 3-star bridge, one per Hint press, while the player hasn't built them
-    if (this.hintCount && getSave().hints[this.n]) {
-      const keys = keyMembers(this.level, this.model.text()).slice(0, this.hintCount);
-      keys.forEach((k, i) => {
+    // key members of a 3-star bridge, one more per Hint press; each goes once it is built
+    if (this.hintKeys.length && getSave().hints[this.n]) {
+      const have = new Set(this.model.members.map((m) => `${memberId(m)}|${m.m}`));
+      const keys = this.hintKeys.filter((k) => !have.has(`${k.id}|${k.m}`));
+      keys.forEach((k) => {
         drawMember(g, k.m, k.x1, k.y1, k.x2, k.y2, 0, { ghost: true, color: CYAN, width: 0.08 });
         g.circle(X(k.x1), Y(k.y1), PPM * 0.16).stroke({ width: 3, color: CYAN }).circle(X(k.x2), Y(k.y2), PPM * 0.16).stroke({ width: 3, color: CYAN });
-        if (i === keys.length - 1) tag(`KEY: ${MATERIALS[k.m].name.toUpperCase()}`, (k.x1 + k.x2) / 2, (k.y1 + k.y2) / 2 + 0.45, CYAN);
       });
+      // the newest one is named, beside it on the side away from the road (never over the
+      // deck or a vehicle, tester round 2)
+      const k = keys[keys.length - 1];
+      if (k && k === this.hintKeys[this.hintKeys.length - 1]) {
+        const p = this.besideMember(k);
+        tag(`KEY: ${MATERIALS[k.m].name.toUpperCase()}`, p.x, p.y, CYAN);
+      }
     }
     // Improve it: pricey members that did little in the last test
     for (const o of this.over) {
@@ -1109,6 +1320,23 @@ export class GameScene {
       g.moveTo(X(m.x1), Y(m.y1)).lineTo(X(m.x2), Y(m.y2)).stroke({ width: PPM * 0.3, color: AMBER, alpha: 0.5, cap: 'round' });
       tag(`$${o.cost} · ${Math.round(o.s * 100)}%`, (m.x1 + m.x2) / 2, (m.y1 + m.y2) / 2 + 0.4, AMBER);
     }
+  }
+
+  /** A point 0.8 m to one side of member k: above it when it is over the road, else below. */
+  besideMember(k) {
+    const road = this.roadY();
+    const mx = (k.x1 + k.x2) / 2, my = (k.y1 + k.y2) / 2;
+    const dx = k.x2 - k.x1, dy = k.y2 - k.y1, l = Math.hypot(dx, dy) || 1;
+    let nx = -dy / l, ny = dx / l;
+    const up = my >= road - 0.05;
+    if ((up && ny < 0) || (!up && ny > 0) || (Math.abs(ny) < 0.2 && nx * (mx - (this.level.area.x0 + this.level.area.x1) / 2) < 0)) { nx = -nx; ny = -ny; }
+    return { x: mx + nx * 0.8, y: my + ny * 0.8 };
+  }
+
+  /** The road's height: the higher cliff edge. */
+  roadY() {
+    const t = this.level.terrain;
+    return Math.max(t.left[t.left.length - 2][1], t.right[1][1]);
   }
 
   drawTest() {
