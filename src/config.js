@@ -21,4 +21,27 @@ export const CYAN = 0x67e0ff; // the accent: selection, primary buttons, approve
 export const AMBER = 0xffc247; // warnings, stress mid, stars
 export const RED = 0xff5a4f; // anchors, failure, stress high, over budget
 
+// ---- the desk around the sheet (style A, chosen after tester round 1): warm wood, paperwork
+// in cream and manila, graphite ink, and warm accents. The world inside the sheet keeps the
+// blueprint palette above; everything outside it uses these.
+export const DESK = 0xc98f55; // honey wood
+export const DESK_DARK = 0x9b6332; // seams, grain
+export const DESK_LIGHT = 0xdcaa70; // highlights in the grain
+export const TRAY = 0x6e4322; // the pencil tray under the tools
+export const CARD = 0xf8f1de; // index cards, paper tabs
+export const CARD_EDGE = 0xcdbf9f;
+export const CARD_RULE = 0xa9c7e3; // ruled lines on a card
+export const CARD_MARGIN = 0xe0726c; // the red header line of an index card
+export const MANILA = 0xebd197; // the title block
+export const MANILA_DARK = 0xc7a55e;
+export const NOTE = 0xffe07a; // sticky notes (tips, toasts)
+export const UI_INK = 0x2b2f36; // graphite: text and icons on paper
+export const UI_DIM = 0x7a6f5c; // secondary text on paper
+export const PENCIL = 0xf6b928; // pencil yellow: primary buttons, stars, budget in hand
+export const ORANGE = 0xf26a21; // safety orange: warnings, over the 3-star mark
+export const REDPEN = 0xd2303c; // red pen: failure, over budget
+export const GREEN_INK = 0x2e7d4f; // the APPROVED stamp
+export const BLUE_PEN = 0x2a5c9a; // figures on a card
+export const SHADOW = 0x24160a;
+
 export const css = (c) => '#' + c.toString(16).padStart(6, '0');

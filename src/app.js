@@ -9,7 +9,7 @@
 import { Application, Container, Rectangle } from 'pixi.js';
 import { layout, updateLayout } from './layout.js';
 import { tick as tickTweens, clearAll as clearTweens } from './tween.js';
-import { PAPER_DEEP } from './config.js';
+import { DESK_DARK } from './config.js';
 
 export const app = {
   pixi: null,
@@ -29,7 +29,7 @@ export async function createApp(host) {
   await pixi.init({
     width: Math.max(1, r.width || window.innerWidth),
     height: Math.max(1, r.height || window.innerHeight),
-    background: PAPER_DEEP,
+    background: DESK_DARK,
     antialias: true,
     resolution: Math.min(2, window.devicePixelRatio || 1),
     autoDensity: true,

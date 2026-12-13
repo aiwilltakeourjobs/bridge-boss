@@ -1,8 +1,11 @@
-// The UI kit, in the language of an engineering drawing: sharp panels with two cut corners
-// and a double rule, outlined buttons, uppercase labels with wide letter spacing, stamps.
-// Everything is a Pixi Container with `.w` / `.h` (its layout size, centred on its origin).
+// The UI kit. Since the restyle after tester round 1 (style A, "drafting table") the UI is
+// paperwork and desk objects around the blueprint sheet: cream index cards with ruled lines,
+// chunky paper / pencil-yellow buttons with a shadow, rubber stamps that land with an ink
+// splash, sticky notes. Labels on the sheet itself (drag tags, marks) keep the blueprint
+// panel. Everything is a Pixi Container with `.w` / `.h` (its layout size, centred on its origin).
 import { Container, Graphics, Text, Rectangle } from 'pixi.js';
-import { FONT, INK, INK_DIM, PAPER_DEEP, CYAN, AMBER, RED, PAPER } from './config.js';
+import { FONT, INK, PAPER_DEEP, PAPER, GRID_MINOR, CARD, CARD_EDGE, CARD_RULE, CARD_MARGIN, NOTE, UI_INK, UI_DIM, PENCIL, ORANGE, REDPEN, GREEN_INK, SHADOW } from './config.js';
+import { rng } from './render/desk.js';
 import { layout, tap, font } from './layout.js';
 import { icon, star } from './icons.js';
 import { tween, killTweensOf, ease } from './tween.js';
@@ -55,13 +58,53 @@ export function panel(w, h, { fill = PAPER_DEEP, alpha = 0.96, stroke = INK, c =
   return g;
 }
 
+/** Paper on the desk: a rounded card with a soft shadow under it. */
+export function paperPanel(w, h, { fill = CARD, edge = CARD_EDGE, r = 8, shadow = 6, alpha = 1 } = {}) {
+  const g = new Graphics();
+  if (shadow) {
+    g.roundRect(-w / 2 + shadow * 0.4, -h / 2 + shadow, w, h, r).fill({ color: SHADOW, alpha: 0.18 });
+    g.roundRect(-w / 2 + shadow * 0.2, -h / 2 + shadow * 0.5, w, h, r).fill({ color: SHADOW, alpha: 0.14 });
+  }
+  g.roundRect(-w / 2, -h / 2, w, h, r).fill({ color: fill, alpha }).stroke({ width: 1.5, color: edge });
+  return g;
+}
+
+/** A small blueprint swatch (for line-art samples on paper: tools, intro cards). */
+export function blueChip(w, h) {
+  const g = new Graphics();
+  g.roundRect(-w / 2, -h / 2, w, h, 6).fill({ color: PAPER });
+  const step = Math.max(8, Math.round(h / 5));
+  for (let x = -w / 2 + step; x < w / 2; x += step) g.moveTo(x, -h / 2 + 2).lineTo(x, h / 2 - 2);
+  for (let y = -h / 2 + step; y < h / 2; y += step) g.moveTo(-w / 2 + 2, y).lineTo(w / 2 - 2, y);
+  g.stroke({ width: 1, color: GRID_MINOR, alpha: 0.6 });
+  g.roundRect(-w / 2, -h / 2, w, h, 6).stroke({ width: 1.5, color: PAPER_DEEP });
+  return g;
+}
+
+/** A sticky note (tips, toasts): yellow paper, slightly turned, with a shadow. */
+export function note(w, h, { fill = NOTE, rot = -0.012 } = {}) {
+  const g = paperPanel(w, h, { fill, edge: 0xd9b85a, r: 3, shadow: 5 });
+  g.rotation = rot;
+  return g;
+}
+
+// fill, edge (outline), lip (the darker strip under a button that gives it weight), text
 const KINDS = {
-  primary: { fill: CYAN, fa: 1, stroke: CYAN, text: PAPER_DEEP },
-  ghost: { fill: PAPER_DEEP, fa: 0.85, stroke: INK, text: INK },
-  warn: { fill: AMBER, fa: 1, stroke: AMBER, text: PAPER_DEEP },
-  danger: { fill: PAPER_DEEP, fa: 0.85, stroke: RED, text: RED },
-  dim: { fill: PAPER_DEEP, fa: 0.6, stroke: INK_DIM, text: INK_DIM },
+  primary: { fill: PENCIL, edge: 0xb7820f, lip: 0xb7820f, text: UI_INK },
+  ghost: { fill: CARD, edge: CARD_EDGE, lip: 0xb8a985, text: UI_INK },
+  warn: { fill: ORANGE, edge: 0xb54710, lip: 0xb54710, text: 0xffffff },
+  danger: { fill: CARD, edge: REDPEN, lip: 0xa82430, text: REDPEN },
+  dim: { fill: 0xe7dcc2, edge: 0xc4b89a, lip: 0xa99b7c, text: UI_DIM },
 };
+/** Draw a button body: a shadow, a lip and a rounded face. */
+function buttonBody(bg, w, h, K) {
+  const r = Math.min(12, h * 0.22);
+  bg.clear();
+  bg.roundRect(-w / 2 + 2, -h / 2 + 6, w, h, r).fill({ color: SHADOW, alpha: 0.22 });
+  bg.roundRect(-w / 2, -h / 2 + 4, w, h, r).fill({ color: K.lip });
+  bg.roundRect(-w / 2, -h / 2, w, h, r).fill({ color: K.fill }).stroke({ width: 1.5, color: K.edge });
+  bg.moveTo(-w / 2 + r, -h / 2 + 3).lineTo(w / 2 - r, -h / 2 + 3).stroke({ width: 2, color: 0xffffff, alpha: 0.35 });
+}
 
 /** Make a container clickable with press feedback; onClick runs on release inside. */
 export function pressable(c, w, h, onClick, { sound = true } = {}) {
@@ -105,8 +148,7 @@ export function button(label, onClick, { w = 320, h = 0, kind = 'ghost', iconNam
   c.setKind = (k) => {
     const K = KINDS[k] || KINDS.ghost;
     c.kind = k;
-    bg.clear();
-    bg.poly(chamferPts(w, h, Math.min(14, h * 0.25)), true).fill({ color: K.fill, alpha: K.fa }).stroke({ width: 2.5, color: K.stroke });
+    buttonBody(bg, w, h, K);
     t.style.fill = K.text;
     if (ic) ic.tint = K.text;
   };
@@ -135,8 +177,7 @@ export function iconButton(name, onClick, { size = layout.btn, kind = 'ghost' } 
     ic = icon(n, size * 0.5, color ?? KINDS[kind].text);
     c.addChild(ic);
   };
-  const K = KINDS[kind];
-  bg.poly(chamferPts(size, size, size * 0.22), true).fill({ color: K.fill, alpha: K.fa }).stroke({ width: 2.5, color: K.stroke });
+  buttonBody(bg, size, size, KINDS[kind]);
   c.setIcon(name);
   return pressable(c, size, size, onClick);
 }
@@ -148,7 +189,7 @@ export function soundButton(onSiteMuted) {
     else toggleSound();
     b.sync();
   });
-  b.sync = () => b.setIcon(isMuted() ? 'spkOff' : 'spkOn', isMuted() ? RED : INK);
+  b.sync = () => b.setIcon(isMuted() ? 'spkOff' : 'spkOn', isMuted() ? REDPEN : UI_INK);
   b.sync();
   return b;
 }
@@ -185,7 +226,7 @@ export function vstack(rows, { gap = 16, hgap = 16 } = {}) {
 /** A full-screen layer that swallows input (under cards). */
 export function blocker(alpha = 0.55) {
   const g = new Graphics();
-  g.rect(0, 0, layout.W, layout.H).fill({ color: PAPER_DEEP, alpha });
+  g.rect(0, 0, layout.W, layout.H).fill({ color: SHADOW, alpha: alpha * 0.85 });
   g.eventMode = 'static';
   g.on('pointerdown', (e) => e.stopPropagation());
   g.on('wheel', (e) => e.stopPropagation());
@@ -193,23 +234,26 @@ export function blocker(alpha = 0.55) {
 }
 
 /**
- * A card: content on a panel, centred on screen and scaled down to fit. `tag` is the small
- * sheet label printed on the panel's top edge, like a drawing's title block.
+ * A card: a cream index card with ruled lines and a red header line, centred on screen and
+ * scaled down to fit. `tag` is printed small in the header, like a filing label.
  */
 export function card(content, { minW = 520, pad = 34, tag = '' } = {}) {
   const c = new Container();
-  const w = Math.max(minW, content.w + pad * 2), h = content.h + pad * 2 + (tag ? 18 : 0);
-  c.addChild(panel(w, h));
+  const head = tag ? 30 : 0;
+  const w = Math.max(minW, content.w + pad * 2), h = content.h + pad * 2 + head;
+  const g = paperPanel(w, h, { r: 6, shadow: 10 });
+  // ruled lines under the header, then the red header line
+  const top = -h / 2 + 18 + head;
+  for (let y = top + 34; y < h / 2 - 10; y += 34) g.moveTo(-w / 2 + 12, y).lineTo(w / 2 - 12, y);
+  g.stroke({ width: 1, color: CARD_RULE, alpha: 0.55 });
+  g.moveTo(-w / 2 + 8, top).lineTo(w / 2 - 8, top).stroke({ width: 2, color: CARD_MARGIN, alpha: 0.8 });
+  c.addChild(g);
   if (tag) {
-    const t = text(tag.toUpperCase(), font(15, 11), INK_DIM, { anchor: [0, 0.5], spacing: 3 });
-    const bg = new Graphics();
-    bg.rect(-6, -t.height / 2 - 2, t.width + 12, t.height + 4).fill({ color: PAPER_DEEP });
-    const tc = new Container();
-    tc.addChild(bg, t);
-    tc.position.set(-w / 2 + 34, -h / 2);
-    c.addChild(tc);
+    const t = text(tag.toUpperCase(), font(15, 11), UI_DIM, { anchor: [0, 0.5], spacing: 3 });
+    t.position.set(-w / 2 + 26, -h / 2 + 8 + head / 2);
+    c.addChild(t);
   }
-  content.position.set(0, tag ? 9 : 0);
+  content.position.set(0, head / 2 + 4);
   c.addChild(content);
   const s = Math.min(1, (layout.W - 24) / w, (layout.H - 24) / h);
   c.scale.set(s);
@@ -219,25 +263,57 @@ export function card(content, { minW = 520, pad = 34, tag = '' } = {}) {
   return c;
 }
 
-/** Pop a card in. */
+/** Slide a card onto the sheet from below, settling with a slight turn. */
 export function popIn(c) {
   const s = c.baseScale ?? 1;
+  const y = c.y;
   c.alpha = 0;
-  c.scale.set(s * 0.92);
-  tween(c, { alpha: 1, 'scale.x': s, 'scale.y': s }, { duration: 200, ease: ease.back });
+  c.y = y + 70;
+  c.rotation = -0.05;
+  c.scale.set(s);
+  tween(c, { alpha: 1, y, rotation: -0.008 }, { duration: 260, ease: ease.back });
 }
 
-/** A rubber stamp: rotated double box with a word in it (APPROVED / FAILED). */
+/**
+ * A rubber stamp: a turned double box with a word in it (APPROVED / FAILED), in ink. Call
+ * .land() to bring it down with weight: it drops from above, then the ink splashes.
+ */
 export function stamp(word, color, size) {
   const c = new Container();
   const t = text(word, size, color, { spacing: Math.round(size * 0.18) });
   const w = t.width + size * 1.1, h = size * 1.7;
   const g = new Graphics();
-  g.rect(-w / 2, -h / 2, w, h).stroke({ width: Math.max(3, size * 0.09), color });
-  g.rect(-w / 2 + size * 0.18, -h / 2 + size * 0.18, w - size * 0.36, h - size * 0.36).stroke({ width: Math.max(1.5, size * 0.04), color });
-  c.addChild(g, t);
+  g.roundRect(-w / 2, -h / 2, w, h, size * 0.12).stroke({ width: Math.max(3, size * 0.1), color });
+  g.roundRect(-w / 2 + size * 0.18, -h / 2 + size * 0.18, w - size * 0.36, h - size * 0.36, size * 0.08).stroke({ width: Math.max(1.5, size * 0.04), color });
+  // worn rubber: a few paper-coloured nicks across the frame
+  const R = rng(word.length * 31);
+  for (let i = 0; i < 7; i++) {
+    const x = (R() - 0.5) * w, y = (R() < 0.5 ? -1 : 1) * h / 2;
+    g.circle(x, y, size * (0.04 + R() * 0.05)).fill({ color: CARD, alpha: 0.9 });
+  }
+  const splash = new Graphics();
+  splash.alpha = 0;
+  for (let i = 0; i < 16; i++) {
+    const a = R() * Math.PI * 2, d = 0.55 + R() * 0.35;
+    splash.circle(Math.cos(a) * w * d * 0.62, Math.sin(a) * h * d * 0.75, size * (0.03 + R() * 0.07)).fill({ color, alpha: 0.75 });
+  }
+  t.alpha = 0.92;
+  c.addChild(splash, g, t);
   c.rotation = -0.07;
   c.w = w * 1.02; c.h = h * 1.15;
+  c.land = (delay = 120, onHit) => {
+    c.alpha = 0;
+    c.scale.set(1.9);
+    tween(c, { alpha: 1, 'scale.x': 1, 'scale.y': 1 }, {
+      delay, duration: 170, ease: ease.in,
+      onComplete: () => {
+        splash.alpha = 1;
+        splash.scale.set(0.7);
+        tween(splash, { 'scale.x': 1, 'scale.y': 1 }, { duration: 160, ease: ease.out });
+        onHit?.();
+      },
+    });
+  };
   return c;
 }
 
@@ -246,7 +322,7 @@ export function starsRow(n, filled, size, gap = 10) {
   const c = new Container();
   const list = [];
   for (let i = 0; i < n; i++) {
-    const s = star(size, i < filled, AMBER);
+    const s = star(size, i < filled, i < filled ? PENCIL : UI_DIM);
     s.position.set((i - (n - 1) / 2) * (size + gap), 0);
     c.addChild(s);
     list.push(s);
@@ -262,7 +338,7 @@ export function switchRow(label, get, flip, enabled, w) {
   const h = tap(Math.round(52 * u), 46);
   const c = new Container();
   c.w = w; c.h = h;
-  const t = text(label.toUpperCase(), font(Math.round(21 * u), 13), INK, { anchor: [0, 0.5] });
+  const t = text(label.toUpperCase(), font(Math.round(21 * u), 13), UI_INK, { anchor: [0, 0.5] });
   t.position.set(-w / 2, 0);
   fitWidth(t, w - h * 2.2);
   const sw = new Graphics();
@@ -272,9 +348,10 @@ export function switchRow(label, get, flip, enabled, w) {
     const on = get();
     const tw = h * 1.6, th = h * 0.56;
     sw.clear();
-    sw.rect(-tw / 2, -th / 2, tw, th).fill({ color: on ? CYAN : PAPER, alpha: on ? 0.25 : 0.6 }).stroke({ width: 2, color: on ? CYAN : INK_DIM });
+    sw.roundRect(-tw / 2, -th / 2, tw, th, th / 2).fill({ color: on ? PENCIL : 0xe2d6ba }).stroke({ width: 2, color: on ? 0xb7820f : CARD_EDGE });
     const kx = on ? tw / 2 - th / 2 : -tw / 2 + th / 2;
-    sw.rect(kx - th / 2 + 4, -th / 2 + 4, th - 8, th - 8).fill({ color: on ? CYAN : INK_DIM });
+    sw.circle(kx, 2, th / 2 - 3).fill({ color: SHADOW, alpha: 0.2 });
+    sw.circle(kx, 0, th / 2 - 4).fill({ color: 0xffffff }).stroke({ width: 1.5, color: on ? 0xb7820f : UI_DIM });
     c.alpha = enabled() ? 1 : 0.45;
   };
   draw();
@@ -295,7 +372,7 @@ export function settingsRows(w, { onChange = () => {} } = {}) {
 }
 
 /** A thin horizontal rule with tick ends, used as a separator in cards. */
-export function rule(w, color = INK_DIM) {
+export function rule(w, color = UI_DIM) {
   const g = new Graphics();
   g.moveTo(-w / 2, 0).lineTo(w / 2, 0).moveTo(-w / 2, -5).lineTo(-w / 2, 5).moveTo(w / 2, -5).lineTo(w / 2, 5).stroke({ width: 1.5, color, alpha: 0.7 });
   g.w = w; g.h = 10;

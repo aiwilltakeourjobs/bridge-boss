@@ -1,7 +1,7 @@
 // Line-art icons drawn in code, like pen strokes on a drawing: no image files.
 // icon(name, size, color) returns a Graphics centred on (0, 0) inside a size x size box.
 import { Graphics } from 'pixi.js';
-import { INK, PAPER_DEEP } from './config.js';
+import { INK, UI_INK } from './config.js';
 
 const P = (s, pts) => pts.flatMap(([x, y]) => [x * s, y * s]);
 
@@ -120,7 +120,7 @@ export function star(size, filled, color) {
     pts.push(Math.cos(a) * r, Math.sin(a) * r);
   }
   g.poly(pts, true);
-  if (filled) g.fill({ color }).stroke({ width: Math.max(1.5, size * 0.06), color: PAPER_DEEP, join: 'round' });
+  if (filled) g.fill({ color }).stroke({ width: Math.max(1.5, size * 0.06), color: UI_INK, join: 'round', alpha: 0.85 });
   else g.stroke({ width: Math.max(1.5, size * 0.07), color, join: 'round', alpha: 0.8 });
   return g;
 }

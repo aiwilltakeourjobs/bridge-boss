@@ -7,13 +7,13 @@
 //   rewarded ad            Overlay: the blueprint hint (free on levels 1-5)
 import { Container, Graphics } from 'pixi.js';
 import cg from '@cg';
-import { GAME_ID, TITLE, INK, INK_DIM, CYAN } from './config.js';
+import { GAME_ID, TITLE, UI_INK, PENCIL } from './config.js';
 import { layout } from './layout.js';
 import { app, createApp, go, frame } from './app.js';
 import { initSound, loadSounds, syncMusic } from './sound.js';
 import { getSave } from './save.js';
 import { text } from './ui.js';
-import { MenuScene, sheetBackground } from './scenes/Menu.js';
+import { MenuScene, deskBackground } from './scenes/Menu.js';
 import { LevelsScene } from './scenes/Levels.js';
 import { GameScene } from './scenes/Game.js';
 import { Overlay } from './scenes/Overlay.js';
@@ -40,14 +40,17 @@ async function boot() {
   const drawLoad = (v) => {
     for (const c of load.removeChildren()) c.destroy();
     const { W, H } = layout;
-    load.addChild(sheetBackground());
-    const t = text(TITLE.toUpperCase(), 54, INK, { spacing: 7 });
+    load.addChild(deskBackground());
+    const t = text(TITLE.toUpperCase(), 54, UI_INK, { spacing: 7 });
     t.position.set(W / 2, H / 2 - 50);
     const bw = Math.min(420, W - 80);
+    // a wooden ruler that fills pencil yellow
     const g = new Graphics();
-    g.rect(W / 2 - bw / 2, H / 2 + 10, bw, 18).stroke({ width: 2, color: INK_DIM });
-    g.rect(W / 2 - bw / 2 + 4, H / 2 + 14, (bw - 8) * v, 10).fill({ color: CYAN });
-    const l = text('LOADING', 18, INK_DIM, { spacing: 5 });
+    g.roundRect(W / 2 - bw / 2 - 6, H / 2 + 6, bw + 12, 26, 3).fill({ color: 0xf2dc96 }).stroke({ width: 1.5, color: 0xc7a55e });
+    g.rect(W / 2 - bw / 2, H / 2 + 10, bw * v, 18).fill({ color: PENCIL });
+    for (let i = 0; i <= 20; i++) g.moveTo(W / 2 - bw / 2 + (bw * i) / 20, H / 2 + 6).lineTo(W / 2 - bw / 2 + (bw * i) / 20, H / 2 + 6 + (i % 10 ? (i % 2 ? 6 : 10) : 16));
+    g.stroke({ width: 1.2, color: UI_INK, alpha: 0.75 });
+    const l = text('LOADING', 18, UI_INK, { spacing: 5 });
     l.position.set(W / 2, H / 2 + 56);
     load.addChild(t, g, l);
   };

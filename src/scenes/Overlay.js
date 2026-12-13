@@ -14,12 +14,13 @@ import { LEVELS } from '../levels/levels.js';
 import { MATERIALS, BALLOON } from '../sim/materials.js';
 import { VEHICLES } from '../sim/vehicles.js';
 import { drawMember } from '../render/draw.js';
-import { text, button, blocker, card, vstack, starsRow, settingsRows, stamp, popIn, rule, fitWidth } from '../ui.js';
+import { text, button, blocker, card, vstack, starsRow, settingsRows, stamp, popIn, rule, fitWidth, blueChip } from '../ui.js';
 import { icon } from '../icons.js';
 import { tween, ease } from '../tween.js';
 import { getSave, persist, recordWin, bestFor } from '../save.js';
 import { sfx, haptic } from '../sound.js';
-import { FIRST_AD_LEVEL, FREE_HINTS_UNTIL, INK, INK_DIM, CYAN, AMBER, RED, TITLE } from '../config.js';
+// cards are paper: graphite text, blue-pen figures, orange / red-pen warnings, a green stamp
+import { FIRST_AD_LEVEL, FREE_HINTS_UNTIL, UI_INK as INK, UI_DIM as INK_DIM, BLUE_PEN as CYAN, ORANGE as AMBER, REDPEN as RED, GREEN_INK, TITLE } from '../config.js';
 
 export class Overlay {
   constructor(kind, data) {
@@ -49,10 +50,18 @@ export class Overlay {
 
   build(animate = true) {
     for (const c of this.root.removeChildren()) c.destroy({ children: true });
-    this.root.addChild(blocker(this.kind === 'result' && this.data.win ? 0.35 : 0.6));
+    this.root.addChild(blocker(this.kind === 'result' && this.data.win ? 0.3 : 0.5));
+    this.stampC = null;
     const c = this[this.kind]();
     this.root.addChild(c);
-    if (animate) popIn(c);
+    if (animate) {
+      popIn(c);
+      // the stamp comes down once the card has landed, with a little jolt of the card
+      this.stampC?.land(230, () => {
+        const y = c.y;
+        tween(c, { y: y + 5 }, { duration: 60, yoyo: true, repeat: 1, ease: ease.out, onComplete: () => (c.y = y) });
+      });
+    }
   }
 
   /** Close the card and go back to the scene (which restarts gameplay). */
@@ -99,7 +108,7 @@ export class Overlay {
     const rows = [];
     const big = font(46, 24);
     if (r.win && !r.over) {
-      rows.push(stamp('APPROVED', CYAN, big));
+      rows.push((this.stampC = stamp('APPROVED', GREEN_INK, big)));
       const size = tap(60, 34);
       const stars = starsRow(3, r.stars, size, 14);
       // every star is on the card from the first frame (a 3-star result must never first read
@@ -127,7 +136,7 @@ export class Overlay {
       // a snap anywhere means the bridge failed, whatever the vehicle did next
       const reason = !r.win && g?.lastFirstBreak ? 'fell' : r.reason;
       const title = r.win ? 'Over budget' : reason === 'stuck' ? 'Vehicle stuck' : reason === 'flipped' ? 'Vehicle flipped' : 'Bridge collapsed';
-      rows.push(stamp(r.win ? 'OVER BUDGET' : 'FAILED', r.win ? AMBER : RED, big));
+      rows.push((this.stampC = stamp(r.win ? 'OVER BUDGET' : 'FAILED', r.win ? AMBER : RED, big)));
       rows.push(text(title.toUpperCase(), font(28, 17), INK, { spacing: 3 }));
       const why = r.win
         ? `It held, but it cost $${r.cost}. The budget is $${L.budget}.`
@@ -258,12 +267,15 @@ export class Overlay {
     const rows = [text(it.title.toUpperCase(), font(34, 20), INK, { spacing: 4 })];
     if (MATERIALS[it.key]) {
       const M = MATERIALS[it.key];
+      // the material drawn as on the sheet, on a small blueprint swatch
       const sample = new Graphics();
       drawMember(sample, it.key, -1.5, 0, 1.5, 0, 0, { glow: false });
       const s = Math.min(1.2, (iw * 0.6) / 192);
       sample.scale.set(s);
-      sample.w = 192 * s; sample.h = 40 * s;
-      rows.push(sample);
+      const chip = new Container();
+      chip.addChild(blueChip(192 * s + 48, 40 * s + 36), sample);
+      chip.w = 192 * s + 48; chip.h = 40 * s + 36;
+      rows.push(chip);
       rows.push(text(`$${M.cost} PER METRE  /  UP TO ${M.maxLen.toFixed(1).replace('.0', '')} M LONG`, font(18, 12), CYAN, { spacing: 2 }));
     } else if (it.key === 'balloon') {
       const b = icon('balloon', tap(80, 45), 0xffa3b8);

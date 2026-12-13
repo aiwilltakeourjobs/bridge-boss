@@ -143,15 +143,16 @@ The whole game is an engineering drawing on blueprint paper. That fits a bridge 
   - vehicles are outline drawings with a coloured stripe and spoked wheels
   - while you drag, a **dimension line** with arrowheads measures the new member, with a "PLANK 2.0 M $200" label
 - **Stress glows:** a member under load gets a soft halo in its stress colour: ink, then amber, then red. Snaps throw spinning ink splinters.
-- **UI shape language:**
-  - panels are sharp rectangles with two opposite corners cut and a thin inner rule, like a drawing's title block
-  - buttons are outlined, or filled cyan when primary
-  - labels are uppercase with wide letter spacing
-  - the budget meter is a **ruler** with tick marks
-  - results are **rubber stamps** (APPROVED / FAILED / OVER BUDGET) over a cost table
-  - the top bar reads like a title block ("LEVEL 12 DEEP CANYON / CANYON / SHEET 12 OF 40")
-  - menus sit on a bordered sheet; the main menu shows a Warren truss with its span dimension
-  - there are no rounded cards, no cream and no Kenney panels
+- **The desk (style A, chosen after tester round 1):** the user found the all-blue screen "very blue, very unpleasant". The deep blue now appears only on the sheet: a clear rectangle with slightly worn edges, taped corners and a soft shadow, lying on a honey-wood desk drawn in code (`src/render/desk.js`). The world is clipped to the sheet, so vehicles drive in from and off its edges. Free desk space, such as above the sheet on a phone held upright, gets props: a pencil, an eraser, a coffee ring.
+- **UI as desk objects:**
+  - the top bar is a **manila title block** ("LEVEL 12 DEEP CANYON / CANYON / SHEET 12 OF 40") with a **printed wooden ruler** for the budget: pencil yellow while within the 3★ mark, safety orange above it, red pen over the budget
+  - the toolbar is a **wooden pencil tray** holding **paper tabs**; each tab shows its material on a small blueprint swatch, and the chosen tab is pulled up with a pencil-yellow edge
+  - reports, pause and hint are **cream index cards** with ruled lines and a red header line that slide onto the sheet
+  - the **rubber stamp** (APPROVED in green ink, FAILED in red pen, OVER BUDGET in orange) drops onto the card with weight and an ink splash
+  - tips and toasts are **sticky notes**
+  - buttons are chunky paper or pencil-yellow keys with a darker lip and a shadow
+  - the main menu is a taped sheet; the level select is index cards under manila place tabs
+- **Palette outside the sheet** (`src/config.js`): desk `#C98F55`, card `#F8F1DE`, manila `#EBD197`, graphite text `#2B2F36`; warm accents pencil `#F6B928`, orange `#F26A21`, red pen `#D2303C`. Stress colours on the sheet (white, then amber, then red) are unchanged, and the sheet stays dark enough for them to read.
 - **Font:** Kenney Future Narrow (CC0), a squared, technical face. It is not Fredoka or any rounded font, and none of our shipped games use it.
 - **Icons:** line-art icons drawn in code (`src/icons.js`), with no image files.
 
