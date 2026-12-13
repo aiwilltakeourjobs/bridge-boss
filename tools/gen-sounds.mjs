@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Every sound in Bridge Boss is synthesised here: no sample packs, nothing shared with our
+// Every sound in This Bridge Will Collapse is synthesised here: no sample packs, nothing shared with our
 // other games. Seeded noise, so running it again gives the same files.
 //
 //   node tools/gen-sounds.mjs      -> public/assets/audio/*.ogg + *.m4a, public/assets/music/workshop.mp3

@@ -7,7 +7,7 @@
 //   rewarded ad            Overlay: the blueprint hint (free on levels 1-5)
 import { Container, Graphics } from 'pixi.js';
 import cg from '@cg';
-import { GAME_ID, TITLE, UI_INK, PENCIL } from './config.js';
+import { GAME_ID, TITLE_LINES, UI_INK, PENCIL, REDPEN } from './config.js';
 import { layout } from './layout.js';
 import { app, createApp, go, frame } from './app.js';
 import { initSound, loadSounds, syncMusic } from './sound.js';
@@ -41,8 +41,14 @@ async function boot() {
     for (const c of load.removeChildren()) c.destroy();
     const { W, H } = layout;
     load.addChild(deskBackground());
-    const t = text(TITLE.toUpperCase(), 54, UI_INK, { spacing: 7 });
-    t.position.set(W / 2, H / 2 - 50);
+    const t = new Container();
+    TITLE_LINES.forEach((s, i) => {
+      const line = text(s.toUpperCase(), 46, i ? REDPEN : UI_INK, { spacing: 6 });
+      line.scale.set(Math.min(1, (W - 60) / line.width));
+      line.y = (i - 0.5) * 52;
+      t.addChild(line);
+    });
+    t.position.set(W / 2, H / 2 - 70);
     const bw = Math.min(420, W - 80);
     // a wooden ruler that fills pencil yellow
     const g = new Graphics();

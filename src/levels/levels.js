@@ -256,7 +256,7 @@ const RAW = [
     ref: J(deck(0, 16, 0, 'deck'), drop([[1, -1], [3, -1], [5, -1]], [0, 6], 'steel'), fan('cable', [16, 6], [6, 0], [8, 0], [10, 0], [12, 0], [14, 0])),
   },
   {
-    name: 'Bridge Boss', place: 4, gap: 20, anchors: [[-1, 7], [21, 7]], vehicles: ['car', 'van', 'bus', 'truck', 'car'],
+    name: 'The Big One', place: 4, gap: 20, anchors: [[-1, 7], [21, 7]], vehicles: ['car', 'van', 'bus', 'truck', 'car'],
     materials: ['road', 'deck', 'cable', 'steel', 'beam'],
     ref: J(deck(0, 20, 0, 'deck'), fan('cable', [-1, 7], [2, 0], [4, 0], [6, 0], [8, 0], [10, 0]), fan('cable', [21, 7], [10, 0], [12, 0], [14, 0], [16, 0], [18, 0])),
   },

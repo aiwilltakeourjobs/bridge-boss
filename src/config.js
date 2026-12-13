@@ -1,6 +1,8 @@
 // Per-game settings and the blueprint palette (see docs/DESIGN.md, "Art direction").
 export const GAME_ID = 'bridge-boss'; // namespaces the localStorage fallback so games on one origin don't share saves
-export const TITLE = 'Bridge Boss';
+export const TITLE = 'This Bridge Will Collapse';
+// the title set on two lines (menu and loading screen); the repo, save key and GAME_ID keep the old slug
+export const TITLE_LINES = ['This Bridge', 'Will Collapse'];
 // Kenney Future Narrow (CC0): a squared, technical face for engineering-drawing labels.
 // Arial only fills in a glyph the font lacks.
 export const FONT = ['Drafting', 'Arial', 'sans-serif'];
