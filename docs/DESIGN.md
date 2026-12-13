@@ -66,7 +66,8 @@ Difficulty rules (from the tester lessons):
 
 - **Honest:** every level has a reference solution checked in `npm test` that passes and costs no more than its 3★ mark. The 3★ mark is the reference cost rounded up to the next $50, so matching our design earns 3 stars.
 - **Early challenge:** L2 is meant to fail once, so the player sees the collapse (the fun) within the first minute; L5 asks for the first real truss.
-- **No spikes:** each new material gets a level where it is the obvious tool, before it is mixed with others.
+- **No spikes:** each new material gets a level where it is the obvious tool, before it is mixed with others. The steel intro (L11) has 1 m of headroom, so a beam truss can't pass and steel is needed; Deep Canyon (L12) has low anchors that invite a cheap prop from below.
+- **No one-size template (tester round 1):** one 1 m Warren truss used to earn 3 stars on most levels. `tools/templates.mjs` tries the copy-paste trusses (beam or steel, 1 m or 2 m above, 1 m below) on every level, and `tools/best-ref.mjs` sets each 3★ reference from the cheapest of the pruned design and the pruned templates. Levels now vary: a stepping-stone rock (L5), a tower and a low ledge (L8), a rock on the slope (L9), towers on both banks (L10), a low ceiling (L11, L13), low arch anchors (L12, L35). `npm test` fails if a copied beam truss earns 3 stars anywhere except the truss lesson (L4) and the deck lesson (L17).
 - **Budget:** the cap (★) is about 1.6× the 3★ mark early on, falling to about 1.3× in Summit. Over budget you can still test, but the level doesn't count.
 
 ## 5. First 60 seconds
@@ -95,12 +96,12 @@ Difficulty rules (from the tester lessons):
 | --- | --- | --- |
 | Build | drag from a joint | drag from a joint |
 | Erase | Erase tool, then tap | Erase tool or right-click |
-| Pan / zoom | drag empty space / pinch | drag empty space / wheel |
+| Pan / zoom | two fingers: drag / pinch | right- or middle-drag / wheel |
 | Undo / redo | buttons | buttons, Z / Y |
 | Materials | toolbar | toolbar, 1–7 |
 | Go / stop | button | button, Space |
 
-Joints and members have touch targets of at least 44 CSS px. While you drag, a label above your finger shows the length and price.
+Joints and members have touch targets of at least 44 CSS px (a drag starts from the nearest joint within 44 CSS px on touch). A one-finger press away from any joint never moves the view: the joints flash and a toast says where to start (tester round 1). While you drag, a tag above your finger reads "2.24 m · $134". Past the material's reach the member turns red and the tag says the limit, instead of being cut short. The end prefers an existing joint near the finger, then the grid point that keeps the drag's angle. A ring pulses at both ends when a member connects, and an amber ring marks a loose end (a joint with one member). Clear (tap twice) removes the whole bridge; Undo brings it back.
 
 ## 8. Saves, SDK, ads
 
@@ -113,7 +114,7 @@ Joints and members have touch targets of at least 44 CSS px. While you drag, a l
 - **loadingStart/Stop:** around the font and sound loading.
 - **happytime:** the first time you get 3 stars in a place.
 - **Midgame ad:** only on Next after a **win**, from Level 4 on, at most once every 3 minutes. Never after a failure.
-- **Rewarded ad:** **Blueprint hint**, which shows the reference bridge as a ghost to trace (first hint free on each of L1–5).
+- **Rewarded ad:** **Hint**. It is a nudge, not the answer (tester round 1). It marks the members of your bridge that fail in a test in red, and shows one key member of a 3★ bridge as a dashed line over your build. Each further press on that level shows one more, free. Hints are free on L1–12. **Improve it** on the win card marks in amber the pricey members that carried under 35% of their limit, with their cost and load.
 - **Mute:** a speaker icon with a red cross when muted; the site's `muteAudio` always wins.
 
 ## 9. Engine and art direction
@@ -165,6 +166,6 @@ The whole game is an engineering drawing on blueprint paper. That fits a bridge 
 
 1. **Final name?** Default: keep "Bridge Boss" as the working title. Suggest "Budget Bridge" or "Plank & Rope" if the user wants one that is free.
 2. **Can you test over budget?** Default: yes, but the level doesn't count. It's more fun than refusing to build.
-3. **Should hints cost stars?** Default: no. A hint only shows a ghost, and you still have to build it.
+3. **Should hints cost stars?** Default: no. A hint only shows weak spots and one member at a time, and you still have to build it.
 4. **Daily challenge, unlockable vehicles?** Default: not in v1. Revisit after Basic Launch metrics.
 5. **Orientation on CrazyGames:** default Both (portrait and landscape).

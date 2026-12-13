@@ -102,9 +102,12 @@ export class Overlay {
       rows.push(stamp('APPROVED', CYAN, big));
       const size = tap(60, 34);
       const stars = starsRow(3, r.stars, size, 14);
+      // every star is on the card from the first frame (a 3-star result must never first read
+      // as 1 star); the earned ones then pop in turn
       stars.stars.forEach((s, i) => {
-        s.scale.set(0);
-        tween(s, { 'scale.x': 1, 'scale.y': 1 }, { delay: 200 + i * 220, duration: 320, ease: ease.back, onStart: () => i < r.stars && sfx('star', { volume: 0.5, rate: 1 + i * 0.12 }) });
+        if (i >= r.stars) return;
+        s.scale.set(0.75);
+        tween(s, { 'scale.x': 1, 'scale.y': 1 }, { delay: 60 + i * 110, duration: 220, ease: ease.back, onStart: () => sfx('star', { volume: 0.5, rate: 1 + i * 0.12 }) });
       });
       rows.push(stars);
       rows.push(this.table([
@@ -117,7 +120,7 @@ export class Overlay {
       const last = this.n >= LEVELS.length;
       rows.push(button(last ? 'All levels' : 'Next level', () => this.next(), { w: iw, kind: 'primary', iconName: 'next' }));
       rows.push([
-        button('Improve it', () => this.close(() => g?.stop()), { w: (iw - 16) / 2, iconName: 'edit' }),
+        button('Improve it', () => this.close(() => { g?.stop(); g?.showImprove(); }), { w: (iw - 16) / 2, iconName: 'edit' }),
         button('Levels', () => this.goTo('Levels'), { w: (iw - 16) / 2, iconName: 'grid' }),
       ]);
     } else {
@@ -136,7 +139,10 @@ export class Overlay {
       const pair = [];
       const half = (iw - 16) / 2;
       if (!r.win && g?.lastFirstBreak) pair.push(button('Slow-mo', () => this.close(() => g.go({ replay: true })), { w: half, iconName: 'replay' }));
-      if (!getSave().hints[this.n]) pair.push(button('Hint', () => { this.kind = 'hint'; this.data = { level: this.n, from: 'result' }; this.build(); }, { w: half, kind: 'warn', iconName: 'hint' }));
+      pair.push(button('Hint', () => {
+        if (getSave().hints[this.n]) return this.close(() => { g?.stop(); g?.showHint(); });
+        this.kind = 'hint'; this.data = { level: this.n, from: 'result' }; this.build();
+      }, { w: half, kind: 'warn', iconName: 'hint' }));
       if (pair.length) rows.push(pair);
     }
     return card(vstack(rows, { gap: 18 }), { minW: w, tag: `Sheet ${this.n} / test report` });
@@ -194,8 +200,8 @@ export class Overlay {
       button('Main menu', () => this.goTo('Menu'), { w: col, kind: 'dim', iconName: 'home' }),
     ];
     const help = layout.touch
-      ? 'Drag from a joint to build. Pinch to zoom, drag empty space to move.'
-      : 'Drag from a joint to build. Right-click removes. Wheel zooms, drag empty space to move. Keys: 1-7 materials, E erase, Z undo, Y redo, Space go.';
+      ? 'Drag from a joint to build. Two fingers: pinch to zoom and drag to move the view.'
+      : 'Drag from a joint to build. Right-click removes, right- or middle-drag moves the view, wheel zooms. Keys: 1-7 materials, E erase, Z undo, Y redo, Space go.';
     const settings = [...settingsRows(col, { onChange: () => g?.hud?.soundBtn?.sync() }), text(help, font(16, 12), INK_DIM, { wrap: col, spacing: 1 })];
     const title = text('PAUSED', font(40, 22), INK, { spacing: 6 });
     const rows = wide
@@ -210,14 +216,14 @@ export class Overlay {
     const w = this.w(), iw = w - 40;
     const free = this.n <= FREE_HINTS_UNTIL;
     const rows = [
-      text('BLUEPRINT HINT', font(36, 20), INK, { spacing: 4 }),
-      this.body('See the outline of a bridge that works for 3 stars. You still build it yourself.', iw),
+      text('HINT', font(36, 20), INK, { spacing: 4 }),
+      this.body('Marks the weak spots of your bridge in red, and shows one key member of a 3-star bridge. Tap Hint again for another, free, on this level.', iw),
     ];
     const unlock = () => {
       getSave().hints[this.n] = true;
       persist();
       const g = this.game;
-      this.close(() => { if (g?.mode === 'test') g.stop(); g?.drawGhost(); g?.hud?.refresh(); });
+      this.close(() => { g?.showHint(); g?.hud?.refresh(); });
       sfx('star', { volume: 0.5 });
     };
     if (free) {
@@ -231,7 +237,7 @@ export class Overlay {
         const ok = await cg.rewardedAd({
           onPause: () => setPaused(true),
           onResume: () => setPaused(false),
-          onLateReward: () => { getSave().hints[this.n] = true; persist(); this.game?.drawGhost(); this.game?.hud?.refresh(); },
+          onLateReward: () => { getSave().hints[this.n] = true; persist(); this.game?.hud?.refresh(); },
         });
         this.busy = false;
         if (app.overlay !== this) return;
