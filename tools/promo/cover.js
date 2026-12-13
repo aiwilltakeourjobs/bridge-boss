@@ -95,7 +95,10 @@ function drawWorld(root, w, view, rect, opts = {}) {
     if (k === 'joint' || k === 'anchor') drawJoint(br, w.x[i], w.y[i], k === 'anchor');
   }
   const veh = g();
+  // opts.truck: a lighter body than the game's navy, so it reads against the blueprint
+  if (opts.truck != null) setDrawTheme({ ...theme, paperDeep: opts.truck });
   w.vehicles.forEach((v) => drawVehicle(veh, w, v, 0.6));
+  setDrawTheme(theme);
   const fx = g();
   opts.after?.(fx, w);
   return { world, z, sheet };
@@ -145,8 +148,10 @@ function speedLines(g, w, v, n = 4) {
  * COLLAPSE in stress red, the letters of COLLAPSE sagging like a failing deck. lines: rows of
  * words; every row shares one font size, and the whole block is fitted into box.
  */
-function title(root, box, lines) {
+function title(root, box, lines, opts = {}) {
   const size = 200, outline = Math.round(size * 0.2);
+  // track: the gap added between letters, space: a word gap (both in font sizes)
+  const { track = 0.07, space = 0.42, scale = null, dry = false, maxRight = 0.985 } = opts;
   const mk = (ch, color) => {
     const t = new Text({ text: ch, style: { fontFamily: 'Drafting', fontSize: size, fill: color, stroke: { color: NAVY, width: outline, join: 'round' }, dropShadow: { color: NAVY, alpha: 0.7, distance: Math.round(size * 0.07), angle: Math.PI / 2, blur: 0 } } });
     t.anchor.set(0.5, 0.5);
@@ -160,10 +165,10 @@ function title(root, box, lines) {
     let x = 0;
     const letters = [];
     for (const ch of row) {
-      if (ch === ' ') { x += size * 0.42; letters.push(null); continue; }
+      if (ch === ' ') { x += size * space; letters.push(null); continue; }
       const red = row !== 'THIS BRIDGE' && !row.startsWith('THIS');
       const t = mk(ch, red ? RED : CREAM);
-      const adv = t.width - outline * 0.95 + size * 0.07;
+      const adv = t.width - outline * 0.95 + size * track;
       t.x = x + adv / 2; t.y = size * 0.6;
       x += adv;
       c.addChild(t);
@@ -186,10 +191,19 @@ function title(root, box, lines) {
   const bw = Math.max(...rows.map((r) => r.w));
   for (const r of rows) r.x = (bw - r.w) / 2;
   const bh = y + size * 0.15;
-  const k = Math.min(box.w / bw, box.h / bh);
+  const fit = Math.min(box.w / bw, box.h / bh);
+  if (dry) return { k: fit, bw, bh };
+  const k = scale ?? fit;
   block.scale.set(k);
-  block.position.set(box.x + (box.w - bw * k) / 2, box.y + (box.h - bh * k) / 2);
+  // centred on the box; a scaled-up title keeps the box's top and stays inside the right edge
+  let bx = box.x + (box.w - bw * k) / 2, by = box.y + (box.h - bh * k) / 2;
+  if (scale != null) {
+    by = box.y + (box.h - bh * fit) / 2;
+    bx = Math.min(bx, W * maxRight - bw * k);
+  }
+  block.position.set(bx, by);
   root.addChild(block);
+  window.titleRect = { x: bx / W, y: by / H, w: (bw * k) / W, h: (bh * k) / H, k };
   return block;
 }
 
@@ -203,10 +217,20 @@ const TITLE = {
   portrait: { box: { x: 0.08, y: 0.075, w: 0.84, h: 0.33 }, lines: THREE },
   square: { box: { x: 0.15, y: 0.06, w: 0.82, h: 0.3 }, lines: TWO },
 };
+// the final (F): the title's growth over A, its tighter tracking, the truck's lighter body
+const TITLE_GROW = 1.3, TRACK = +(q.get('track') ?? -0.1);
+const TRUCK = q.get('truck') ? parseInt(q.get('truck'), 16) : 0xffd27a;
 /** A view (metres) centred on (cx, cy), `span` wide, its height from the rect's shape. */
 const viewOf = (rect, cx, cy, span) => {
   const h = (span * rect.h) / rect.w;
   return { x0: cx - span / 2, x1: cx + span / 2, y0: cy - h / 2, y1: cy + h / 2 };
+};
+
+// the final's views sit lower than A's, under the bigger title
+const FINAL_VIEW = {
+  landscape: (r) => viewOf(r, 4.6, -0.6, 17.5),
+  portrait: (r) => viewOf(r, 4.3, -1.1, 10.5),
+  square: (r) => viewOf(r, 4.4, -1.2, 12.5),
 };
 
 function pencil(root, x, y, len, rot) {
@@ -263,11 +287,12 @@ async function main() {
   let titleBox = T.box, lines = T.lines;
   const full = { x: 0, y: 0, w: W, h: H };
 
-  if (C === 'A') {
-    // A: the moment of collapse: the deck snaps under the truck, red members, a splash
+  if (C === 'A' || C === 'F') {
+    // A: the moment of collapse: the deck snaps under the truck, red members, a splash.
+    // F, the final: A with a lighter truck and a title 30% bigger, its letters set tighter.
     const w = simulate(WEAK, tick ? +tick : 195);
-    const v = { landscape: viewOf(full, 4.6, -1.0, 17), portrait: viewOf(full, 4.3, -2.6, 10.5), square: viewOf(full, 4.4, -1.9, 12.5) }[aspect];
-    drawWorld(root, w, v, full, { flash: w.firstBreak, stress: redHalves, after: collapseFx });
+    const v = C === 'F' ? FINAL_VIEW[aspect](full) : { landscape: viewOf(full, 4.6, -1.0, 17), portrait: viewOf(full, 4.3, -2.6, 10.5), square: viewOf(full, 4.4, -1.9, 12.5) }[aspect];
+    drawWorld(root, w, v, full, { flash: w.firstBreak, stress: redHalves, after: collapseFx, truck: C === 'F' ? TRUCK : null });
     pencil(root, 0.86, 0.95, 520, -0.42);
   } else if (C === 'B') {
     // B: a fine truss in calm white ink with one member cracking red; the truck is about to
@@ -322,7 +347,10 @@ async function main() {
     }
   }
   tape(root);
-  title(root, px(titleBox), lines);
+  if (C === 'F') {
+    const base = title(root, px(titleBox), lines, { dry: true }).k;
+    title(root, px(titleBox), lines, { track: TRACK, space: 0.34, scale: base * TITLE_GROW });
+  } else title(root, px(titleBox), lines);
   app.render();
   window.coverReady = true;
 }
