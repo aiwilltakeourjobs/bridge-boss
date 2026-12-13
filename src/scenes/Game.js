@@ -7,8 +7,11 @@
 // never loses it.
 import { Container, Graphics } from 'pixi.js';
 import cg from '@cg';
-import { PPM, INK, INK_DIM, CYAN, RED, AMBER, PAPER_DEEP, PAPER } from '../config.js';
+import { PPM, INK, INK_DIM, CYAN, RED, AMBER, PAPER_DEEP, PAPER, PENCIL } from '../config.js';
 import { drawDesk, drawProps, drawTape, drawShadow, sheetOutline } from '../render/desk.js';
+import { Scenery } from '../render/scenery.js';
+import { themeFor } from '../render/themes.js';
+import { motion } from '../motion.js';
 import { layout, font } from '../layout.js';
 import { app, openOverlay } from '../app.js';
 import { LEVELS } from '../levels/levels.js';
@@ -66,10 +69,24 @@ export class GameScene {
     this.tapeG = new Graphics();
     this.world.addChild(this.shadowG, this.paper, this.paperMask, this.tapeG);
     this.paper.mask = this.paperMask;
-    const add = () => this.paper.addChild(new Graphics());
+    // style B: each world has its own tint; the scenery lives on the sheet behind the bridge
+    this.theme = themeFor(this.level);
+    const add = (parent = this.paper) => parent.addChild(new Graphics());
     this.gSheet = add();
-    this.gGrid = add();
-    this.gTerrain = add();
+    // the "plotter" layer: drawn in by a sweeping pen when the level loads
+    this.plot = new Container();
+    this.paper.addChild(this.plot);
+    this.gSheetGrid = add(this.plot); // the background grid, drifting very slowly (parallax)
+    this.gSky = add(this.plot);
+    this.gGrid = add(this.plot);
+    this.gTerrain = add(this.plot);
+    this.gFront = add(this.plot); // reeds, exhaust
+    this.plotMask = add();
+    this.plotT = motion.reduced ? 1 : 0;
+    if (this.plotT < 1) this.plot.mask = this.plotMask;
+    this.drawIns = new Map(); // member id -> seconds since placed (pen-stroke draw-in)
+    this.celebrate = null;
+    this.frameN = 0;
     this.gBridge = add();
     this.gHint = add(); // hints and marks draw ON TOP of the build (tester round 1)
     this.gVeh = add();
@@ -139,6 +156,7 @@ export class GameScene {
     const pb = this.panBounds;
     this.sheet = { x0: pb.x0 - 0.25, x1: pb.x1 + 0.25, y0: L.water - 7.5, y1: pb.y1 + 0.3 };
     this.frameZ = 0;
+    this.scenery = new Scenery(L, this.theme, this.bounds, this.sheet, motion.lite);
   }
 
   /** The sheet's worn outline in world px. */
@@ -286,9 +304,11 @@ export class GameScene {
   }
 
   redrawStatic() {
-    drawSheet(this.gSheet, this.sheet);
+    drawSheet(this.gSheet, this.sheet, this.theme, 'paper');
+    const S = this.sheet;
+    drawSheet(this.gSheetGrid, { x0: S.x0 - 2, x1: S.x1 + 2, y0: S.y0 - 2, y1: S.y1 + 2 }, this.theme, 'grid');
     drawGrid(this.gGrid, this.level, this.mode === 'build');
-    drawTerrain(this.gTerrain, this.level);
+    drawTerrain(this.gTerrain, this.level, this.theme);
     this.dirty = true;
   }
 
@@ -570,6 +590,7 @@ export class GameScene {
     }
     sfx(`build${1 + Math.floor(Math.random() * 3)}`, { volume: 0.6 });
     haptic(8);
+    if (!motion.reduced) this.drawIns.set(memberId({ x1: j.x, y1: j.y, x2: end.x, y2: end.y }), 0);
     this.changed();
     this.pulse(j.x, j.y);
     this.pulse(end.x, end.y);
@@ -725,6 +746,13 @@ export class GameScene {
     this.mode = 'build';
     this.W = null;
     this.cancelResult?.();
+    if (this.celebrate) {
+      // back to the camera the player had before the win close-up
+      this.zoomMul = this.celebrate.zoomMul;
+      this.pan.x = this.celebrate.px; this.pan.y = this.celebrate.py;
+      this.celebrate = null;
+      this.applyCamera();
+    }
     if (layout.portrait && this.zoomMul === 1) { this.pan.x = 0; this.applyCamera(); }
     this.particles.list.length = 0;
     this.gVeh.clear();
@@ -747,19 +775,91 @@ export class GameScene {
     const frozen = app.overlay && app.overlay.kind !== 'result';
     if (this.mode === 'test' && this.W && !frozen) this.runTicks(dt);
     this.particles.update(dt * (this.speed || 1));
-    drawWater(this.gWater, this.level, this.bounds, this.t);
-    if (this.mode === 'test') { this.followVehicle(dt); this.drawTest(); }
+    // members drawn in like a pen stroke (~150 ms)
+    if (this.drawIns.size) {
+      for (const [id, a] of this.drawIns) { if (a + dt >= 0.15) this.drawIns.delete(id); else this.drawIns.set(id, a + dt); }
+      this.dirty = true;
+    }
+    if (this.mode === 'test') { this.followVehicle(dt); this.celebrateCam(dt); this.drawTest(); }
     else if (this.dirty || this.particles.list.length || this.level.n === 1) this.drawBuild();
+    this.drawScenery(dt);
     this.gFx.clear();
     this.particles.draw(this.gFx);
     this.drawPulses(dt);
-    // screen shake after a snap
+    this.drawPlotter(dt);
+    // screen shake after a snap (not with reduced motion)
+    if (this.shakeT > 0 && motion.reduced) this.shakeT = 0;
     if (this.shakeT > 0) {
       this.shakeT -= dt;
       const a = Math.max(0, this.shakeT) * 40;
       this.world.position.set(this.camX + (Math.random() - 0.5) * a, this.camY + (Math.random() - 0.5) * a);
     } else this.world.position.set(this.camX, this.camY);
     this.hud?.update(dt);
+  }
+
+  /**
+   * Scenery and water, every frame (every other frame on a low-end device). With reduced
+   * motion the scenery is drawn at a fixed time, so it holds still.
+   */
+  drawScenery(dt) {
+    this.frameN++;
+    if (motion.lite && this.frameN % 2 && this.frameN > 2) return;
+    const st = motion.reduced ? 4 : this.t;
+    const sc = this.scenery;
+    this.gSky.clear();
+    sc.sky(this.gSky, st);
+    this.gFront.clear();
+    sc.front(this.gFront, st, this.mode === 'build' && !motion.reduced ? this.waiting : null);
+    drawWater(this.gWater, this.level, this.sheet, st, this.theme);
+    let segs;
+    if (this.mode === 'test' && this.W) {
+      const W = this.W;
+      segs = W.members.filter((m) => !m.broken).map((m) => [W.x[m.a], W.y[m.a], W.x[m.b], W.y[m.b]]);
+    } else segs = this.model.members.map((m) => [m.x1, m.y1, m.x2, m.y2]);
+    sc.water(this.gWater, st, segs, !motion.reduced);
+    // the background grid drifts very slowly, and a touch against camera moves (parallax)
+    if (!motion.reduced) this.gSheetGrid.position.set(Math.sin(st * 0.05) * 9 - this.pan.x * 0.05, Math.cos(st * 0.037) * 6 - this.pan.y * 0.05);
+  }
+
+  /** The plotter sweep when a level loads: a pen carriage draws the ground and grid in. */
+  drawPlotter(dt) {
+    if (this.plotT >= 1) return;
+    this.plotT = Math.min(1, this.plotT + dt / 0.9);
+    const k = 1 - (1 - this.plotT) * (1 - this.plotT);
+    const left = this.toWorld({ x: 0, y: 0 }), right = this.toWorld({ x: layout.W, y: layout.H });
+    const rx = left.x + (right.x - left.x) * k;
+    const S = this.sheet;
+    this.plotMask.clear().rect(X(S.x0 - 1), Y(S.y1 + 1), X(rx - S.x0 + 1), PPM * (S.y1 - S.y0 + 2)).fill({ color: 0xffffff });
+    // the carriage: a rail across the view and a pen head zigzagging along it
+    const g = this.gFx, top = Math.min(S.y1, left.y), bot = Math.max(S.y0, right.y);
+    const py = bot + (top - bot) * (0.5 + 0.45 * Math.sin(this.plotT * 40));
+    g.moveTo(X(rx), Y(top)).lineTo(X(rx), Y(bot)).stroke({ width: 3, color: this.theme.accent, alpha: 0.6 });
+    g.circle(X(rx), Y(py), PPM * 0.14).fill({ color: this.theme.accent }).stroke({ width: 2, color: PAPER_DEEP });
+    const a = Math.max(0, Math.min(1, this.plotT * 1.6 - 0.6));
+    this.gBridge.alpha = a;
+    this.gVeh.alpha = a;
+    if (this.plotT >= 1) {
+      this.plot.mask = null;
+      this.plotMask.clear();
+      this.gBridge.alpha = this.gVeh.alpha = 1;
+    }
+  }
+
+  /** After a win: a short close-up that follows the last vehicle off the bridge. */
+  celebrateCam(dt) {
+    const c = this.celebrate;
+    if (!c || motion.reduced || !this.W) return;
+    c.t += dt;
+    if (c.t > 2.4) return;
+    const W = this.W;
+    const v = W.vehicles[W.vehicles.length - 1];
+    const vx = (W.x[v.nodes[0]] + W.x[v.nodes[1]]) / 2, vy = (W.y[v.nodes[0]] + W.y[v.nodes[1]]) / 2;
+    const k = Math.min(1, dt * 2.5);
+    this.zoomMul += (Math.min(4, c.zoomMul * 1.15) - this.zoomMul) * k;
+    const b = this.bounds;
+    this.pan.x += (X(vx) - X((b.x0 + b.x1) / 2) - this.pan.x) * k;
+    this.pan.y += (Y(vy + 0.8) - Y((b.y0 + b.y1) / 2) - this.pan.y) * k * 0.5;
+    this.applyCamera();
   }
 
   /** Portrait: keep the lead vehicle in view while it drives in and across. */
@@ -860,7 +960,13 @@ export class GameScene {
     const win = W.result === 'win';
     if (win) {
       const L = this.level;
-      this.particles.burst(L.finish - 1, L.area.y1 - 1, 30, { color: [CYAN, AMBER, INK], speed: 6, up: 1.4, vy: 4, life: 1.6, size: 0.2, stick: true, grav: 6 });
+      // dimension-tick confetti over the far bank and the middle of the bridge
+      const colors = [PENCIL, this.theme.accent, INK, CYAN];
+      const n = motion.reduced ? 10 : 34;
+      this.particles.burst(L.finish - 1, L.area.y1 - 1, n, { color: colors, speed: 6, up: 1.4, vy: 4, life: 1.8, size: 0.24, tick: true, grav: 5 });
+      if (!motion.reduced) this.particles.burst((L.area.x0 + L.area.x1) / 2, L.area.y1 - 0.5, 24, { color: colors, speed: 5, up: 1.4, vy: 3, life: 1.6, size: 0.22, tick: true, grav: 5 });
+      this.follow = false;
+      this.celebrate = { t: 0, zoomMul: this.zoomMul, px: this.pan.x, py: this.pan.y };
     }
     duckMusic(2200);
     this.cancelResult = after(win ? 900 : 1700, () => {
@@ -893,7 +999,8 @@ export class GameScene {
       // sound bridge stays calm ink-white and a weak spot stands out
       const raw = this.preview.get(id) || 0;
       const s = raw > 1 ? 1 : Math.max(0, (raw - 0.25) / 0.75);
-      drawMember(g, mem.m, mem.x1, mem.y1, mem.x2, mem.y2, s, { glow: false });
+      const age = this.drawIns.get(id);
+      drawMember(g, mem.m, mem.x1, mem.y1, mem.x2, mem.y2, s, { glow: false, progress: age == null ? 1 : age / 0.15 });
       if (this.broken.has(id)) {
         // broke in the last test: a red cross at the middle
         const cx = X((mem.x1 + mem.x2) / 2), cy = Y((mem.y1 + mem.y2) / 2), r = PPM * 0.22;

@@ -33,20 +33,30 @@ export function stressColor(base, s) {
  * The blueprint sheet (style A): paper over the rectangle b (metres) with a 1 m / 5 m grid
  * and a printed double border just inside the edge. The caller clips to the worn outline.
  */
-export function drawSheet(g, b, paper = PAPER) {
+export function drawSheet(g, b, theme, part = 'all') {
   g.clear();
+  const paper = theme?.paper ?? PAPER;
+  const minor = theme?.gridMinor ?? GRID_MINOR, major = theme?.gridMajor ?? GRID_MAJOR;
   const x0 = b.x0, x1 = b.x1, y0 = b.y0, y1 = b.y1;
-  g.rect(X(x0) - 20, Y(y1) - 20, X(x1 - x0) + 40, PPM * (y1 - y0) + 40).fill({ color: paper });
-  for (let x = Math.ceil(x0); x <= x1; x++) if (x % 5) g.moveTo(X(x), Y(y0)).lineTo(X(x), Y(y1));
-  for (let y = Math.ceil(y0); y <= y1; y++) if (y % 5) g.moveTo(X(x0), Y(y)).lineTo(X(x1), Y(y));
-  g.stroke({ width: 1.2, color: GRID_MINOR, alpha: 0.45 });
-  for (let x = Math.ceil(x0 / 5) * 5; x <= x1; x += 5) g.moveTo(X(x), Y(y0)).lineTo(X(x), Y(y1));
-  for (let y = Math.ceil(y0 / 5) * 5; y <= y1; y += 5) g.moveTo(X(x0), Y(y)).lineTo(X(x1), Y(y));
-  g.stroke({ width: 2, color: GRID_MAJOR, alpha: 0.45 });
+  // part: 'paper' (fill and border), 'grid' (the background grid alone, which drifts very
+  // slowly for parallax) or 'all'
+  if (part !== 'grid') g.rect(X(x0) - 20, Y(y1) - 20, X(x1 - x0) + 40, PPM * (y1 - y0) + 40).fill({ color: paper });
+  if (part !== 'paper') drawGridLines(g, b, minor, major);
+  if (part === 'grid') return;
   // the printed border of the drawing
   const m = 0.18;
   g.rect(X(x0 + m), Y(y1 - m), X(x1 - x0 - 2 * m), PPM * (y1 - y0 - 2 * m)).stroke({ width: 3, color: INK, alpha: 0.55 });
   g.rect(X(x0 + m + 0.1), Y(y1 - m - 0.1), X(x1 - x0 - 2 * m - 0.2), PPM * (y1 - y0 - 2 * m - 0.2)).stroke({ width: 1.2, color: INK, alpha: 0.3 });
+}
+
+function drawGridLines(g, b, minor, major) {
+  const x0 = b.x0, x1 = b.x1, y0 = b.y0, y1 = b.y1;
+  for (let x = Math.ceil(x0); x <= x1; x++) if (x % 5) g.moveTo(X(x), Y(y0)).lineTo(X(x), Y(y1));
+  for (let y = Math.ceil(y0); y <= y1; y++) if (y % 5) g.moveTo(X(x0), Y(y)).lineTo(X(x1), Y(y));
+  g.stroke({ width: 1.2, color: minor, alpha: 0.45 });
+  for (let x = Math.ceil(x0 / 5) * 5; x <= x1; x += 5) g.moveTo(X(x), Y(y0)).lineTo(X(x), Y(y1));
+  for (let y = Math.ceil(y0 / 5) * 5; y <= y1; y += 5) g.moveTo(X(x0), Y(y)).lineTo(X(x1), Y(y));
+  g.stroke({ width: 2, color: major, alpha: 0.45 });
 }
 
 /** The build area (build mode only): brighter grid, snap crosses, a dashed border. */
@@ -119,7 +129,7 @@ function breakLine(g, x0, x1, y) {
 }
 
 /** Banks, rocks and pillars under raised anchors, drawn as hatched cross-sections. */
-export function drawTerrain(g, level) {
+export function drawTerrain(g, level, theme) {
   g.clear();
   const lines = groundLines(level);
   // the section is cut off below the water line (and below the deepest ground point)
@@ -134,9 +144,9 @@ export function drawTerrain(g, level) {
     const bottom = top > -1e8 ? top : floor;
     shapes.push([[X(ax - 0.3), Y(ay + 0.1)], [X(ax + 0.3), Y(ay + 0.1)], [X(ax + 0.3), Y(bottom)], [X(ax - 0.3), Y(bottom)]]);
   }
-  for (const s of shapes) g.poly(s.flat(), true).fill({ color: PAPER_DEEP, alpha: 0.75 });
+  for (const s of shapes) g.poly(s.flat(), true).fill({ color: theme?.paperDeep ?? PAPER_DEEP, alpha: 0.75 });
   for (const s of shapes) hatch(g, s, M_(0.32));
-  g.stroke({ width: 1.5, color: INK_DIM, alpha: 0.45 });
+  g.stroke({ width: 1.5, color: theme?.hatch ?? INK_DIM, alpha: 0.5 });
   // outlines: the ground surface heavy, the cut-off bottom as a break line
   for (const s of shapes) {
     g.moveTo(s[0][0], s[0][1]);
@@ -166,11 +176,11 @@ function surfaceAt(lines, x) {
 }
 
 /** Water: a tinted band with moving wave lines and a water-level mark. t: seconds. */
-export function drawWater(g, level, b, t) {
+export function drawWater(g, level, b, t, theme) {
   g.clear();
   const top = level.water;
-  const x0 = b.x0 - 50, x1 = b.x1 + 50;
-  g.rect(X(x0), Y(top), X(x1 - x0), PPM * 40).fill({ color: PAPER_LIGHT, alpha: 0.55 });
+  const x0 = b.x0 - 2, x1 = b.x1 + 2;
+  g.rect(X(x0), Y(top), X(x1 - x0), PPM * 40).fill({ color: theme?.water ?? PAPER_LIGHT, alpha: 0.6 });
   for (let i = 0; i < 3; i++) {
     const amp = 0.08 - i * 0.02;
     for (let x = x0; x <= x1; x += 0.5) {
@@ -198,6 +208,11 @@ export function drawWater(g, level, b, t) {
 export function drawMember(g, mat, x1, y1, x2, y2, s = 0, opts = {}) {
   const M = MATERIALS[mat];
   const alpha = opts.alpha ?? 1;
+  // a member being drawn in, like a pen stroke: only the first `progress` of it so far
+  if (opts.progress != null && opts.progress < 1) {
+    const k = Math.max(0.02, opts.progress);
+    x2 = x1 + (x2 - x1) * k; y2 = y1 + (y2 - y1) * k;
+  }
   const ax = X(x1), ay = Y(y1), bx = X(x2), by = Y(y2);
   const dx = bx - ax, dy = by - ay;
   const L = Math.hypot(dx, dy) || 1;
@@ -399,6 +414,7 @@ export class Particles {
         color: Array.isArray(opt.color) ? opt.color[i % opt.color.length] : opt.color,
         grav: opt.grav ?? 9.8,
         stick: !!opt.stick,
+        tick: !!opt.tick,
         rot: Math.random() * 6.28,
         spin: (Math.random() - 0.5) * 14,
       });
@@ -418,7 +434,14 @@ export class Particles {
     for (const p of this.list) {
       const a = Math.min(1, (1 - p.age / p.life) * 1.5);
       const cx = X(p.x), cy = Y(p.y), s = p.size * PPM;
-      if (p.stick) {
+      if (p.tick) {
+        // confetti shaped like a dimension mark: a short line with an end tick at each end
+        const dx = Math.cos(p.rot) * s, dy = Math.sin(p.rot) * s, ex = -dy * 0.45, ey = dx * 0.45;
+        g.moveTo(cx - dx, cy - dy).lineTo(cx + dx, cy + dy)
+          .moveTo(cx - dx - ex, cy - dy - ey).lineTo(cx - dx + ex, cy - dy + ey)
+          .moveTo(cx + dx - ex, cy + dy - ey).lineTo(cx + dx + ex, cy + dy + ey)
+          .stroke({ width: M_(0.035), color: p.color, alpha: a, cap: 'round' });
+      } else if (p.stick) {
         // splinters: short spinning line fragments
         const dx = Math.cos(p.rot) * s, dy = Math.sin(p.rot) * s;
         g.moveTo(cx - dx, cy - dy).lineTo(cx + dx, cy + dy).stroke({ width: M_(0.045), color: p.color, alpha: a, cap: 'round' });

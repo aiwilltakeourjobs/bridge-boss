@@ -58,6 +58,11 @@ export async function createApp(host) {
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', onResize);
   window.visualViewport?.addEventListener('resize', onResize);
+  // a hidden tab draws nothing: stop the ticker (idle scenery included), restart on return
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pixi.ticker.stop();
+    else if (!app.paused) pixi.ticker.start();
+  });
   window.addEventListener('keydown', (e) => {
     if (app.overlay) app.overlay.onKey?.(e);
     else app.scene?.onKey?.(e);
