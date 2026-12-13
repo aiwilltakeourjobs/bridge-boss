@@ -160,8 +160,11 @@ export class Overlay {
         ['BUDGET', `$${L.budget}`],
         ['3 STARS AT', `$${L.stars[0]} OR LESS`],
         ...(bestFor(this.n) && bestFor(this.n) < r.cost ? [['YOUR BEST', `$${bestFor(this.n)}`]] : []),
+        // after 3 stars: the leanest bridge we know of, as the next target (tester round 3)
+        ...(r.stars === 3 ? [['BEST KNOWN', r.cost < L.refCost ? 'YOU BEAT IT' : r.cost === L.refCost ? 'MATCHED' : `$${L.refCost}`]] : []),
       ], iw));
       if (r.snapped) rows.push(this.body('Something snapped on the way: 1 star at most. Make it hold.', iw, RED));
+      else if (r.hinted) rows.push(this.body('Built with hints: 2 stars at most. Try it on your own for 3.', iw, AMBER));
       else if (r.stars < 3) rows.push(this.body(`$${r.cost - L.stars[0]} over 3 stars. Try a cheaper bridge.`, iw, AMBER));
       const last = this.n >= LEVELS.length;
       rows.push(button(last ? 'All levels' : 'Next level', () => this.next(), { w: iw, kind: 'primary', iconName: 'next' }));
@@ -186,7 +189,7 @@ export class Overlay {
       const half = (iw - 16) / 2;
       if (!r.win && g?.lastFirstBreak) pair.push(button('Slow-mo', () => this.close(() => g.go({ replay: true })), { w: half, iconName: 'replay' }));
       pair.push(button('Hint', () => {
-        if (getSave().hints[this.n]) return this.close(() => { g?.stop(); g?.showHint(); });
+        if (getSave().hints[this.n] && this.n <= FREE_HINTS_UNTIL) return this.close(() => { g?.stop(); g?.showHint(); });
         this.kind = 'hint'; this.data = { level: this.n, from: 'result' }; this.build();
       }, { w: half, kind: 'warn', iconName: 'hint' }));
       if (pair.length) rows.push(pair);
@@ -223,7 +226,10 @@ export class Overlay {
     // a midgame ad only here: after a win, from level FIRST_AD_LEVEL on (never after a failure),
     // and at least AD_EVERY levels after the last one shown (cg.js also keeps them 3 min apart)
     if (n >= FIRST_AD_LEVEL && (lastAdLevel == null || n - lastAdLevel >= AD_EVERY)) {
+      // the card goes first, so the ad never sits on top of it (tester round 3)
+      this.root.visible = false;
       const status = await cg.midgameAd({ onPause: () => setPaused(true), onResume: () => setPaused(false) });
+      this.root.visible = true;
       if (status === 'finished' || status === 'error') lastAdLevel = n;
     }
     if (n >= LEVELS.length) return this.goTo('Levels');
@@ -302,7 +308,7 @@ export class Overlay {
       drawJoint(g, 0, 0, true); drawJoint(g, 2, 0, false); drawJoint(g, 1, 1, false);
       g.moveTo(1.2 * PPM, -1.2 * PPM).lineTo(1.9 * PPM, -0.5 * PPM).stroke({ width: 6, color: 0x67e0ff, cap: 'round' });
       g.poly([1.95 * PPM, -0.45 * PPM, 1.6 * PPM, -0.5 * PPM, 1.9 * PPM, -0.8 * PPM], true).fill({ color: 0x67e0ff });
-    }, 'BUILD', layout.touch ? 'Drag from a joint. Pinch to zoom.' : 'Drag from a joint. Right-click erases.'));
+    }, 'BUILD', layout.touch || layout.portrait || layout.short ? 'Drag from a joint. Pinch to zoom.' : 'Drag from a joint. Right-click erases.'));
     rows.push(step((g) => {
       drawMember(g, 'road', -1, 0, 1, 0, 0.2);
       drawMember(g, 'road', 1, 0, 3, 0, 0.75);
@@ -339,8 +345,9 @@ export class Overlay {
       ],
       button('Main menu', () => this.goTo('Menu'), { w: col, kind: 'dim', iconName: 'home' }),
     ];
-    const help = layout.touch
-      ? 'Drag from a joint to build. Two fingers: pinch to zoom and drag to move the view.'
+    // phones show touch gestures even where the browser reports a mouse (tester round 3)
+    const help = layout.touch || layout.portrait || layout.short
+      ? 'Drag from a joint to build. Pinch with two fingers to zoom, drag with two fingers to move the view. Erase tool: tap a member to remove it.'
       : 'Drag from a joint to build. Right-click removes, right- or middle-drag moves the view, wheel zooms. Keys: 1-7 materials, E erase, Z undo, Y redo, Space go.';
     const settings = [...settingsRows(col, { onChange: () => g?.hud?.soundBtn?.sync() }), text(help, font(16, 12), INK_DIM, { wrap: col, body: true })];
     const title = text('PAUSED', font(40, 22), INK, { spacing: 6 });
@@ -357,7 +364,9 @@ export class Overlay {
     const free = this.n <= FREE_HINTS_UNTIL;
     const rows = [
       text('HINT', font(36, 20), INK, { spacing: 4 }),
-      this.body('Marks the weak spots of your bridge in red, and shows one key member of a 3-star bridge. Tap Hint again for another, free, on this level.', iw),
+      this.body(free
+        ? 'Marks the weak spots of your bridge in red, and shows one key member to build. Tap Hint again for another (two or more hints: 2 stars at most).'
+        : 'Marks the weak spots of your bridge in red, and shows one key member to build. Each hint is one ad (two or more hints: 2 stars at most).', iw),
     ];
     const unlock = () => {
       getSave().hints[this.n] = true;

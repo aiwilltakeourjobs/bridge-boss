@@ -132,6 +132,25 @@ test('long drags: a run of equal members along the line, one undo step', () => {
   assert.equal(m.members.length, 0);
 });
 
+test('no stacked members: a member along part of another is refused', () => {
+  const m = new BridgeModel(LEVELS[1], '');
+  assert.ok(m.add(0, 0, 2, 0, 'road').ok);
+  assert.equal(m.add(0, 0, 1, 0, 'rope').why, 'overlap');
+  assert.ok(m.add(2, 0, 4, 0, 'road').ok);
+  assert.equal(m.add(0, 0, 4, 0, 'rope').why, 'overlap'); // along both planks
+  assert.equal(m.add(2, 0, 0, 0, 'road').why, 'same');
+  assert.equal(m.add(2, 0, 0, 0, 'rope').why, 'overlap'); // a rope never replaces road
+  // a run of planks over planks with other joints is refused, not stacked
+  const d = new BridgeModel(LEVELS[1], 'road 0,0 1,0; road 1,0 2,0; road 2,0 3,0; road 3,0 4,0; road 4,0 5,0; road 5,0 6,0');
+  const run = d.path(0, 0, 6, 0, 'road'); // only the existing 1 m joints fit, so nothing new
+  assert.equal(run.length, 7);
+  assert.equal(d.addPath(run, 'road').why, 'same');
+  assert.equal(d.members.length, 6);
+  const t = new BridgeModel(LEVELS[10], 'road 0,0 2,0; beam 0,0 1,1');
+  assert.ok(t.add(0, 0, 1, 1, 'steel').ok); // a strut swaps for a strut
+  assert.equal(new BridgeModel(LEVELS[3], '').path(0, 0, 4, 0, 'beam'), null); // no runs of beams
+});
+
 test('saves: junk in, valid save out', () => {
   assert.deepEqual(migrate(null), fresh());
   assert.deepEqual(migrate('not json'), fresh());

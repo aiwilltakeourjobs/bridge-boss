@@ -110,7 +110,40 @@ export class BridgeModel {
       if (solidAt(this.level, x, y)) return { ok: false, why: 'ground' };
     }
     if (!loading && !this.isJoint(x1, y1)) return { ok: false, why: 'start' };
+    // never on top of another member: a member along part of an existing one (same line,
+    // overlapping) is refused (tester round 3: stacked decks, a beam "deleting" planks)
+    if (!loading && this.overlaps(x1, y1, x2, y2, mat)) return { ok: false, why: 'overlap' };
     return { ok: true, why: '' };
+  }
+
+  /**
+   * Drawing over a member swaps its material only within its kind (road for road, strut for
+   * strut, rope for rope): a beam drawn over a plank never silently removes the road
+   * (tester round 3).
+   */
+  canSwap(from, to) {
+    const kind = (k) => (MATERIALS[k]?.road ? 'road' : MATERIALS[k]?.rope ? 'rope' : 'strut');
+    return kind(from) === kind(to);
+  }
+
+  /**
+   * Does a member of `mat` from (x1,y1) to (x2,y2) run along part of a member that isn't the
+   * same two joints? A rope or cable may run beside a strut (a stay along a truss's end
+   * diagonal); nothing may lie along a road, and struts never stack.
+   */
+  overlaps(x1, y1, x2, y2, mat) {
+    const dx = x2 - x1, dy = y2 - y1, ll = dx * dx + dy * dy;
+    const rope = (k) => !!MATERIALS[k]?.rope, road = (k) => !!MATERIALS[k]?.road;
+    for (const m of this.members) {
+      if (mat && rope(mat) !== rope(m.m) && !road(mat) && !road(m.m)) continue;
+      if ((m.x1 === x1 && m.y1 === y1 && m.x2 === x2 && m.y2 === y2) || (m.x1 === x2 && m.y1 === y2 && m.x2 === x1 && m.y2 === y1)) continue;
+      // both ends of m on the new line?
+      const c1 = (m.x1 - x1) * dy - (m.y1 - y1) * dx, c2 = (m.x2 - x1) * dy - (m.y2 - y1) * dx;
+      if (Math.abs(c1) > 1e-9 || Math.abs(c2) > 1e-9) continue;
+      const t1 = ((m.x1 - x1) * dx + (m.y1 - y1) * dy) / ll, t2 = ((m.x2 - x1) * dx + (m.y2 - y1) * dy) / ll;
+      if (Math.min(Math.max(t1, t2), 1) - Math.max(Math.min(t1, t2), 0) > 1e-9) return true;
+    }
+    return false;
   }
 
   snapshot() {
@@ -125,6 +158,7 @@ export class BridgeModel {
     if (!c.ok) return c;
     const i = this.findMember(x1, y1, x2, y2);
     if (i >= 0 && this.members[i].m === mat) return { ok: false, why: 'same' };
+    if (i >= 0 && !this.canSwap(this.members[i].m, mat)) return { ok: false, why: 'overlap' };
     if (snap) this.snapshot();
     if (i >= 0) {
       this.members[i] = { ...this.members[i], m: mat };
@@ -141,7 +175,7 @@ export class BridgeModel {
   addPath(pts, mat) {
     for (let i = 0; i < pts.length - 1; i++) {
       const [a, b] = [pts[i], pts[i + 1]];
-      const c = this.check(a.x, a.y, b.x, b.y, mat, i > 0);
+      const c = this.pieceOk(a, b, mat, i > 0);
       if (!c.ok) return c;
     }
     const before = this.text();
@@ -163,7 +197,8 @@ export class BridgeModel {
    */
   path(x1, y1, x2, y2, mat) {
     const M = MATERIALS[mat];
-    if (!M) return null;
+    // runs are for road only: a run of beams would hide floppy mid-joints (tester round 3)
+    if (!M?.road) return null;
     const dx = x2 - x1, dy = y2 - y1, l = Math.hypot(dx, dy);
     const most = Math.max(Math.abs(dx), Math.abs(dy));
     for (let n = 2; n <= Math.min(10, most); n++) {
@@ -171,10 +206,19 @@ export class BridgeModel {
       const pts = [];
       for (let i = 0; i <= n; i++) pts.push({ x: x1 + (dx / n) * i, y: y1 + (dy / n) * i });
       let ok = true;
-      for (let i = 0; i < n && ok; i++) ok = this.check(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, mat, true).ok;
+      for (let i = 0; i < n && ok; i++) ok = this.pieceOk(pts[i], pts[i + 1], mat, true).ok;
       if (ok) return pts;
     }
     return null;
+  }
+
+  /** One piece of a run: the build rules, no overlap, and no swap across kinds. */
+  pieceOk(a, b, mat, loading) {
+    const c = this.check(a.x, a.y, b.x, b.y, mat, loading);
+    if (!c.ok) return c;
+    const i = this.findMember(a.x, a.y, b.x, b.y);
+    if (i >= 0 ? !this.canSwap(this.members[i].m, mat) : this.overlaps(a.x, a.y, b.x, b.y, mat)) return { ok: false, why: 'overlap' };
+    return c;
   }
 
   removeMember(i) {

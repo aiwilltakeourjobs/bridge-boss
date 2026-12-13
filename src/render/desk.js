@@ -16,9 +16,9 @@ export function rng(seed = 1) {
 }
 
 /** Wood boards with grain over x, y, w, h (px). `board`: board height. */
-export function drawDesk(g, x, y, w, h, { seed = 7, board = 170 } = {}) {
+export function drawDesk(g, x, y, w, h, { seed = 7, board = 170, color = DESK } = {}) {
   const r = rng(seed);
-  g.rect(x, y, w, h).fill({ color: DESK });
+  g.rect(x, y, w, h).fill({ color });
   const n = Math.ceil(h / board) + 1;
   for (let i = 0; i < n; i++) {
     const by = y + i * board - (seed % 37);

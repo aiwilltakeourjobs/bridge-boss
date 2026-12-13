@@ -279,10 +279,12 @@ export function popIn(c) {
   const y = c.y;
   c.alpha = 0;
   if (motion.reduced) { c.rotation = -0.008; tween(c, { alpha: 1 }, { duration: 160 }); return; }
-  c.y = y + 70;
-  c.rotation = -0.05;
+  // a short slide, so a quick first tap lands on the button where it will rest (tester
+  // round 3: the fail card swallowed the first tap)
+  c.y = y + 24;
+  c.rotation = -0.03;
   c.scale.set(s);
-  tween(c, { alpha: 1, y, rotation: -0.008 }, { duration: 260, ease: ease.back });
+  tween(c, { alpha: 1, y, rotation: -0.008 }, { duration: 180, ease: ease.back });
 }
 
 /**

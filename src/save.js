@@ -37,7 +37,10 @@ export function recordWin(level, stars, cost) {
   while (s.stars.length < level) s.stars.push(0);
   while (s.best.length < level) s.best.push(0);
   s.stars[level - 1] = Math.max(before, stars);
-  s.best[level - 1] = best ? Math.min(best, cost) : cost;
+  // the best is the cheapest run at the most stars: a cheap 1-star run that snapped never
+  // stands as "your best" over a 3-star bridge (tester round 3)
+  if (!best || stars > before) s.best[level - 1] = cost;
+  else if (stars === before) s.best[level - 1] = Math.min(best, cost);
   s.next = Math.min(LEVELS.length, Math.max(s.next, level + 1));
   persist();
   return { newBest: !best || cost < best, starsBefore: before };

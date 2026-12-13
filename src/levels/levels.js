@@ -83,9 +83,10 @@ const RAW = [
     ref: J(deck(0, 8), warren(0, 8, 0, 'beam', 1), fan('beam', [4, -2], [3, -1], [5, -1], [4, 0]), fan('beam', [3, -1], [2, 0], [4, 0]), fan('beam', [5, -1], [4, 0], [6, 0])),
   },
   {
-    name: 'Underneath', place: 0, gap: 10, anchors: [[0, -2], [10, -2]], materials: ['road', 'beam'],
-    tip: 'Supports can go under the road too.',
-    ref: J(deck(0, 10), warren(0, 10, 0, 'beam', -1), fan('beam', [0, -2], [1, -1]), fan('beam', [10, -2], [9, -1])),
+    // tester round 3: a non-gamer walled here (10 m). Now 8 m, and the tip names the trick
+    name: 'Underneath', place: 0, gap: 8, anchors: [[0, -1], [8, -1]], materials: ['road', 'beam'],
+    tip: 'Supports can go under the road too: prop it up from the low red joints.',
+    ref: J(deck(0, 8), fan('beam', [0, -1], [2, 0], [1, -1]), fan('beam', [8, -1], [6, 0], [7, -1]), line('beam', [2, 0], [3, -1], [4, 0], [5, -1], [6, 0]), line('beam', [1, -1], [3, -1], [5, -1], [7, -1]), fan('beam', [1, -1], [2, 0]), fan('beam', [7, -1], [6, 0])),
   },
   {
     name: 'Choose Wisely', place: 0, gap: 10, anchors: [[-1, 4], [11, 4]], materials: ['road', 'rope', 'beam'],
@@ -116,9 +117,10 @@ const RAW = [
     ref: J(deck(0, 12), warren(0, 12, 0, 'steel', 1)),
   },
   {
-    name: 'Deep Canyon', place: 1, gap: 10, water: -8, anchors: [[0, -2], [10, -2]], vehicles: ['van'], materials: ['road', 'beam', 'steel'],
-    tip: 'Low anchors: prop the road from below. A truss on top works too, but costs more.',
-    ref: J(deck(0, 10), line('steel', [0, -2], [2, -1], [4, -1], [6, -1], [8, -1], [10, -2]), fan('beam', [2, -1], [0, 0], [2, 0], [4, 0]), fan('beam', [4, -1], [4, 0], [6, 0]), fan('beam', [6, -1], [6, 0], [8, 0]), fan('beam', [8, -1], [8, 0], [10, 0])),
+    // round 3: an arch, not another under-deck truss: the anchors sit deep in the canyon walls
+    name: 'Deep Canyon', place: 1, gap: 10, water: -9, anchors: [[0, -4], [10, -4]], vehicles: ['van'], materials: ['road', 'beam', 'steel'],
+    tip: 'Anchors deep in the walls: an arch underneath pushes the road up.',
+    ref: J(deck(0, 10), line('beam', [0, -4], [1, -2], [3, -1], [5, -1], [7, -1], [9, -2], [10, -4]), fan('beam', [1, -2], [0, 0], [2, 0]), fan('beam', [3, -1], [2, 0], [4, 0]), fan('beam', [5, -1], [4, 0], [6, 0]), fan('beam', [7, -1], [6, 0], [8, 0]), fan('beam', [9, -2], [8, 0], [10, 0])),
   },
   {
     name: 'Pillar', place: 1, gap: 14, rocks: [rock(7, -2, 1)], anchors: [[7, -2]], vehicles: ['van', 'van'], area: { y1: 1 },

@@ -13,8 +13,8 @@ export const REFS = {
   4: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; beam 0,0 1,1; beam 1,1 2,0; beam 1,1 3,1; beam 2,0 3,1; beam 3,1 4,0; beam 3,1 5,1; beam 4,0 5,1; beam 5,1 6,0',
   // $1430, peak 0.42 (from design)
   5: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; beam 4,-2 3,-1; beam 4,-2 5,-1; beam 4,-2 4,0; beam 3,-1 2,0; beam 3,-1 4,0; beam 5,-1 4,0; beam 5,-1 6,0',
-  // $2260, peak 0.48
-  6: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; beam 0,0 1,-1; beam 1,-1 2,0; beam 2,0 3,-1; beam 3,-1 4,0; beam 3,-1 5,-1; beam 4,0 5,-1; beam 5,-1 6,0; beam 5,-1 7,-1; beam 6,0 7,-1; beam 7,-1 8,0; beam 8,0 9,-1; beam 9,-1 10,0; beam 0,-2 1,-1; beam 10,-2 9,-1',
+  // $1400, peak 0.62 (props from the low joints and a post in the middle; round 3: L6 is an 8 m gap)
+  6: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; beam 0,-1 2,0; beam 8,-1 6,0; beam 2,0 4,-1; beam 4,-1 6,0; beam 4,-1 4,0',
   // $1690, peak 0.42
   7: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; rope -1,4 2,0; rope -1,4 4,0; rope 11,4 6,0; rope 11,4 8,0',
   // $3210, peak 0.87 (from design)
@@ -25,8 +25,8 @@ export const REFS = {
   10: 'road 0,-1 2,0; road 2,0 4,0; road 4,0 6,1; road 6,1 8,1; beam 3,1 2,0; beam 3,1 4,0; beam 3,1 5,2; beam 5,2 4,0; beam 5,2 7,2; beam 7,2 6,1; beam 7,2 8,1; rope -1,2 2,0',
   // $4020, peak 0.82 (from design)
   11: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; road 10,0 12,0; beam 0,0 1,1; beam 1,1 2,0; steel 1,1 3,1; beam 2,0 3,1; beam 3,1 4,0; steel 3,1 5,1; beam 4,0 5,1; beam 5,1 6,0; steel 5,1 7,1; beam 6,0 7,1; beam 7,1 8,0; steel 7,1 9,1; beam 8,0 9,1; beam 9,1 10,0; steel 9,1 11,1; beam 10,0 11,1; beam 11,1 12,0',
-  // $2725, peak 0.87 (from steel h-1)
-  12: 'road 0,0 2,0; beam 0,0 1,-1; beam 1,-1 2,0; beam 1,-1 3,-1; road 2,0 4,0; beam 2,0 3,-1; beam 3,-1 4,0; steel 3,-1 5,-1; road 4,0 6,0; beam 5,-1 6,0; steel 5,-1 7,-1; road 6,0 8,0; beam 6,0 7,-1; beam 7,-1 8,0; beam 7,-1 9,-1; road 8,0 10,0; beam 8,0 9,-1; beam 9,-1 10,0',
+  // $2560, peak 0.79 (from design; round 3: L12 is an arch from deep anchors)
+  12: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; beam 1,-2 3,-1; beam 3,-1 5,-1; beam 5,-1 7,-1; beam 9,-2 10,-4; beam 1,-2 0,0; beam 1,-2 2,0; beam 3,-1 2,0; beam 3,-1 4,0; beam 5,-1 4,0; beam 5,-1 6,0; beam 7,-1 6,0; beam 7,-1 8,0; beam 9,-2 8,0; beam 9,-2 10,0',
   // $3170, peak 0.57 (from design)
   13: 'road 0,0 2,0; road 2,0 4,0; road 4,0 6,0; road 6,0 8,0; road 8,0 10,0; road 10,0 12,0; road 12,0 14,0; beam 0,0 1,1; beam 1,1 2,0; beam 1,1 3,1; beam 2,0 3,1; beam 3,1 4,0; beam 3,1 5,1; beam 4,0 5,1; beam 5,1 6,0; beam 8,0 9,1; beam 9,1 10,0; beam 9,1 11,1; beam 10,0 11,1; beam 11,1 12,0; beam 11,1 13,1; beam 12,0 13,1; beam 13,1 14,0; beam 7,-2 6,0; beam 7,-2 8,0',
   // $2070, peak 0.47
