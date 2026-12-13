@@ -20,3 +20,7 @@ The concepts:
 - **A, The collapse:** the deck snaps under the truck: red snapped members, a red flash, debris and a splash.
 - **B, The crack:** a fine truss in calm white ink with one member cracking red; the truck is about to roll on.
 - **C, Plan vs. reality:** one torn sheet: the bridge as drawn, and the same bridge as the truck finds it.
+
+## The final cover (F)
+
+`F` is concept A as chosen, with the title 30% bigger than A's (letters set tighter, `track` -0.1 of the font size) and the truck in the Creek world's warm accent instead of the game's navy, so it reads against the blueprint. Its views sit a little lower than A's, under the bigger title. Render it with `node tools/promo/covers.mjs <dir> F`; the exported finals are copies named `cover-final-<w>x<h>.png`.

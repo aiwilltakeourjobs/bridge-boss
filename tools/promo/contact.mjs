@@ -5,7 +5,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const [dir, out, namesArg] = process.argv.slice(2);
 const names = (namesArg || 'A,B,C').split(',');
-const LABELS = { A: 'A: The collapse', B: 'B: The crack', C: 'C: Plan vs. reality' };
+const LABELS = { A: 'A: The collapse', B: 'B: The crack', C: 'C: Plan vs. reality', F: 'Final (A, tweaked)' };
 const abs = resolve(dir);
 const font = resolve(dirname(fileURLToPath(import.meta.url)), '../../src/fonts/KenneyFutureNarrow.ttf');
 const col = (c) => `<div class="col"><h2>${LABELS[c] || c}</h2>
