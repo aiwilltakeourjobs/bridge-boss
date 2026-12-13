@@ -81,6 +81,7 @@ export class MenuScene {
     const title = text(TITLE.toUpperCase(), font(92, 34), INK, { spacing: Math.round(font(92, 34) * 0.12) });
     fitWidth(title, Math.min(sw - 90, sw * 0.8)); // never edge to edge (tester round 2)
     const sub = text('BUILD IT CHEAP. WATCH IT HOLD.', font(24, 14), CYAN, { spacing: 4 });
+    fitWidth(sub, sw * 0.8);
     const starLine = new Container();
     const st = star(font(26, 15), true, PENCIL);
     const stt = text(`${totalStars()} / ${MAX_STARS}`, font(24, 15), INK, { anchor: [0, 0.5], spacing: 2 });

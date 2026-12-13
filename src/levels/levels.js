@@ -63,7 +63,7 @@ const RAW = [
   },
   {
     name: 'Hang On', place: 0, gap: 6, anchors: [[-1, 3], [7, 3]], materials: ['road', 'rope'],
-    tip: 'Planks sag on their own. Tie them to the towers with Rope.',
+    tip: 'Planks sag on their own. Tie every deck joint up to a tower with Rope.',
     intro: { key: 'rope', title: 'New: Rope', text: 'Cheap and long. It holds things up but goes slack if pushed. Tie your deck to something high.' },
     ref: J(deck(0, 6), fan('rope', [-1, 3], [2, 0]), fan('rope', [7, 3], [4, 0])),
   },

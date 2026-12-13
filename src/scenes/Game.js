@@ -88,7 +88,7 @@ export class GameScene {
     this.over = []; // Improve it: pricey members that carried little load
     this.runPeaks = new Map(); // member id -> peak stress in the current / last test
     this.follow = true; // portrait test: the camera follows the lead vehicle
-    this.fast = !!s.settings.fast; // remembered between runs and levels (tester round 2)
+    this.speedMul = s.settings.speed || 1; // test speed 1x / 2x / 4x, remembered (tester round 2)
     s.next = this.n;
 
     this.root = new Container();
@@ -775,6 +775,8 @@ export class GameScene {
     if (keys.length) parts.push('Dashed: build this. Hint again for more');
     else parts.push('You have every key member. Remove what the cars never touch');
     this.hud?.toast(parts.join('. ') + '.', 3600);
+    // the build fades for a moment so the hint reads on a full bridge (tester round 2)
+    this.hintFade = motion.reduced ? 2.5 : 3.6;
     sfx('star', { volume: 0.5 });
     this.dirty = true;
   }
@@ -913,6 +915,10 @@ export class GameScene {
     this.particles.draw(this.gFx);
     this.drawPulses(dt);
     this.drawPlotter(dt);
+    if (this.hintFade > 0) {
+      this.hintFade = this.mode === 'build' ? this.hintFade - dt : 0;
+      this.gBridge.alpha = this.hintFade > 0 ? 0.4 + 0.6 * Math.max(0, 1 - this.hintFade / 0.4) * (this.hintFade < 0.4 ? 1 : 0) : 1;
+    }
     // screen shake after a snap (not with reduced motion)
     if (this.shakeT > 0 && motion.reduced) this.shakeT = 0;
     if (this.shakeT > 0) {
@@ -1050,11 +1056,12 @@ export class GameScene {
     let speed = 1;
     if (this.t < this.slowUntil) speed = 0.3;
     if (W.time >= this.slowFrom) speed = 0.3;
-    if (speed === 1 && this.fast) speed = 2;
+    if (speed === 1) speed = this.speedMul;
     this.speed = speed;
     this.acc += dt * speed;
     let steps = 0;
-    while (this.acc >= TICK && steps < 4) {
+    const most = 2 * Math.max(2, this.speedMul);
+    while (this.acc >= TICK && steps < most) {
       this.acc -= TICK;
       steps++;
       // keep simulating a little after the result (cars drive off, pieces fall), then rest
@@ -1065,7 +1072,7 @@ export class GameScene {
       for (const e of W.events) this.onEvent(e);
       if (W.result && !this.resultAt) this.onResult();
     }
-    if (steps === 4) this.acc = 0; // a slow frame: drop the backlog rather than fast-forward
+    if (steps === most) this.acc = 0; // a slow frame: drop the backlog rather than fast-forward
   }
 
   spinWheels() {

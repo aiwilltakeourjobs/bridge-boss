@@ -162,7 +162,7 @@ export class Overlay {
         ...(bestFor(this.n) && bestFor(this.n) < r.cost ? [['YOUR BEST', `$${bestFor(this.n)}`]] : []),
       ], iw));
       if (r.snapped) rows.push(this.body('Something snapped on the way: 1 star at most. Make it hold.', iw, RED));
-      else if (r.stars < 3) rows.push(this.body('Try a cheaper bridge for 3 stars.', iw));
+      else if (r.stars < 3) rows.push(this.body(`$${r.cost - L.stars[0]} over 3 stars. Try a cheaper bridge.`, iw, AMBER));
       const last = this.n >= LEVELS.length;
       rows.push(button(last ? 'All levels' : 'Next level', () => this.next(), { w: iw, kind: 'primary', iconName: 'next' }));
       rows.push([
@@ -309,7 +309,7 @@ export class Overlay {
       drawJoint(g, -1, 0, true); drawJoint(g, 1, 0, false); drawJoint(g, 3, 0, true);
       const W = { x: [0.2, 2.2], y: [0.4, 0.4] };
       drawVehicle(g, W, { nodes: [0, 1], spec: VEHICLES.car }, 0);
-    }, 'TEST', 'Press Go. Members glow amber, then red, as they strain.'));
+    }, 'TEST', 'Press Go. Members glow green, amber, then red as they strain.'));
     rows.push(step((g) => {
       for (let i = 0; i < 3; i++) {
         const sg = star(PPM * 0.9, true, 0xf6b928);

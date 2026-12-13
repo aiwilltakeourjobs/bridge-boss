@@ -167,7 +167,8 @@ export class Hud {
     const fastW = Math.max(tap(170 * u), 150);
     // the speed is remembered, so it only needs setting once (tester round 2: the button
     // appearing where Go was made the first click miss)
-    this.fastBtn = button('Fast', () => { g.fast = !g.fast; getSave().settings.fast = g.fast; persist(); this.refresh(); }, { w: fastW, h: cellH - 12, iconName: 'fast' });
+    // the speed shows on the button: Speed 1x / 2x / 4x, a tap moves to the next
+    this.fastBtn = button('Speed 1x', () => { g.speedMul = g.speedMul === 1 ? 2 : g.speedMul === 2 ? 4 : 1; getSave().settings.speed = g.speedMul; persist(); this.refresh(); }, { w: fastW, h: cellH - 12, iconName: 'fast' });
     this.fastBtn.position.set(W - 12 - fastW / 2, yb);
     this.runLabel = text('', font(Math.round(20 * u), 13), CARD, { spacing: 3 });
     this.runLabel.position.set(portrait ? W / 2 : (12 + stopW + W - 12 - fastW) / 2, portrait ? by + bh * 0.22 : yb);
@@ -355,8 +356,8 @@ export class Hud {
       this.goPulse = tween(this.goBtn, { 'scale.x': 1.07, 'scale.y': 1.07 }, { duration: 520, yoyo: true, repeat: -1, ease: ease.sine });
     }
     if (!build) {
-      this.fastBtn.setLabel(g.fast ? 'Fast x2' : 'Fast');
-      this.fastBtn.setKind(g.fast ? 'primary' : 'ghost');
+      this.fastBtn.setLabel(`Speed ${g.speedMul}x`);
+      this.fastBtn.setKind(g.speedMul > 1 ? 'primary' : 'ghost');
     }
     this.soundBtn?.sync();
   }
@@ -366,7 +367,7 @@ export class Hud {
     const g = this.g;
     if (g.mode !== 'test' || !g.W) return;
     const t = g.W.time.toFixed(1).padStart(4, '0');
-    const s = g.speed < 1 ? '  SLOW-MO' : g.speed > 1 ? '  x2' : '';
+    const s = g.speed < 1 ? '  SLOW-MO' : g.speed > 1 ? `  ${g.speed}X` : '';
     const txt = `${g.replaying ? 'REPLAY' : 'LOAD TEST'}  T+${t} S${s}`;
     if (this.runLabel.text !== txt) this.runLabel.text = txt;
   }
