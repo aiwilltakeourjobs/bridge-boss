@@ -20,7 +20,7 @@ import { MATERIALS, memberCost } from '../sim/materials.js';
 import { createWorld, stepWorld, parseBridge, memberId, TICK } from '../sim/sim.js';
 import { weakSpots, keyMembers, overbuilt } from '../hints.js';
 import { VEHICLES } from '../sim/vehicles.js';
-import { X, Y, drawSheet, drawGrid, drawTerrain, drawWater, drawMember, drawJoint, drawBalloon, drawVehicle, drawDimension, Particles } from '../render/draw.js';
+import { setDrawTheme, X, Y, drawSheet, drawGrid, drawTerrain, drawWater, drawMember, drawJoint, drawBalloon, drawVehicle, drawDimension, Particles } from '../render/draw.js';
 import { getSave, saveBridge } from '../save.js';
 import { sfx, haptic, duckMusic } from '../sound.js';
 import { text, panel, fitWidth } from '../ui.js';
@@ -113,6 +113,7 @@ export class GameScene {
     this.paperClip.mask = this.paperMask;
     // style B: each world has its own tint; the scenery lives on the sheet behind the bridge
     this.theme = themeFor(this.level);
+    setDrawTheme(this.theme);
     const add = (parent = this.paper) => parent.addChild(new Graphics());
     this.gSheet = add();
     // the "plotter" layer: drawn in by a sweeping pen when the level loads

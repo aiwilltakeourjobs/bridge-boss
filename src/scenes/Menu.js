@@ -5,7 +5,7 @@ import cg from '@cg';
 import { layout, font } from '../layout.js';
 import { app, go, openOverlay } from '../app.js';
 import { LEVELS } from '../levels/levels.js';
-import { drawMember, drawJoint, drawDimension } from '../render/draw.js';
+import { drawMember, drawJoint, drawDimension, setDrawTheme } from '../render/draw.js';
 import { text, button, iconButton, soundButton, vstack, fitWidth } from '../ui.js';
 import { star } from '../icons.js';
 import { getSave, maxOpenLevel, totalStars, MAX_STARS } from '../save.js';
@@ -59,6 +59,7 @@ export class MenuScene {
 
   build() {
     for (const c of this.root.removeChildren()) c.destroy({ children: true });
+    setDrawTheme(null);
     const { W, H } = layout;
     this.root.addChild(deskBackground());
     // the sheet: nearly the whole screen in landscape; on a phone it leaves desk above and
@@ -71,14 +72,14 @@ export class MenuScene {
     if (portrait) {
       const props = new Graphics();
       drawProps(props, 20, 10, W - 40, sy - 24, 3);
-      drawProps(props, 20, sy + sh + 20, W - 40, H - sy - sh - 30, 8);
+      // one set of props only (tester round 2: a second set in the same pose read as copy-paste)
       this.root.addChildAt(props, 1);
     }
 
     const w = Math.min(560, W - 64);
     const next = Math.min(maxOpenLevel(), LEVELS.length);
     const title = text(TITLE.toUpperCase(), font(92, 34), INK, { spacing: Math.round(font(92, 34) * 0.12) });
-    fitWidth(title, sw - 90);
+    fitWidth(title, Math.min(sw - 90, sw * 0.8)); // never edge to edge (tester round 2)
     const sub = text('BUILD IT CHEAP. WATCH IT HOLD.', font(24, 14), CYAN, { spacing: 4 });
     const starLine = new Container();
     const st = star(font(26, 15), true, PENCIL);
@@ -125,8 +126,11 @@ export class MenuScene {
     this.soundBtn = soundButton(() => {});
     const by = portrait ? Math.max(16 + B / 2, sy / 2) : 24 + B / 2;
     this.soundBtn.position.set(W - 24 - B / 2, by);
-    const help = iconButton('question', () => openOverlay('settings', { level: 1 }));
-    help.position.set(W - 32 - B * 1.5, by);
-    this.root.addChild(this.soundBtn, help);
+    // a gear for Settings, and "?" for how to play (tester round 2: "?" opened Settings)
+    const gear = iconButton('gear', () => openOverlay('settings', { level: 1 }));
+    gear.position.set(W - 32 - B * 1.5, by);
+    const help = iconButton('question', () => openOverlay('help', { level: 1 }));
+    help.position.set(W - 40 - B * 2.5, by);
+    this.root.addChild(this.soundBtn, gear, help);
   }
 }

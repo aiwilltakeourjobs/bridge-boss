@@ -4,8 +4,9 @@
 // splash, sticky notes. Labels on the sheet itself (drag tags, marks) keep the blueprint
 // panel. Everything is a Pixi Container with `.w` / `.h` (its layout size, centred on its origin).
 import { Container, Graphics, Text, Rectangle } from 'pixi.js';
-import { FONT, INK, PAPER_DEEP, PAPER, GRID_MINOR, CARD, CARD_EDGE, CARD_RULE, CARD_MARGIN, NOTE, UI_INK, UI_DIM, PENCIL, ORANGE, REDPEN, GREEN_INK, SHADOW } from './config.js';
+import { FONT, BODY_FONT, INK, PAPER_DEEP, PAPER, GRID_MINOR, CARD, CARD_EDGE, CARD_RULE, CARD_MARGIN, NOTE, UI_INK, UI_DIM, PENCIL, ORANGE, REDPEN, GREEN_INK, SHADOW } from './config.js';
 import { rng } from './render/desk.js';
+import { drawTheme } from './render/draw.js';
 import { motion } from './motion.js';
 import { layout, tap, font } from './layout.js';
 import { icon, star } from './icons.js';
@@ -16,19 +17,26 @@ import { getSave, persist } from './save.js';
 /** Text resolution: the stage is scaled by layout.k, so render text at k * devicePixelRatio. */
 const res = () => Math.min(4, Math.max(1, layout.k * (window.devicePixelRatio || 1)));
 
+/**
+ * A Text. `body: true` sets a sentence in the system sans (a touch larger, no tracking);
+ * labels and titles keep the drafting capitals.
+ */
 export function text(str, size, color = INK, opts = {}) {
-  const { align = 'center', wrap = 0, spacing = Math.round(size * 0.08), anchor = 0.5, stroke } = opts;
+  const { align = 'center', wrap = 0, anchor = 0.5, stroke, body = false } = opts;
+  if (body) size = Math.round(size * 1.08);
+  const spacing = body ? 0 : opts.spacing ?? Math.round(size * 0.08);
   const t = new Text({
     text: str,
     style: {
-      fontFamily: FONT,
+      fontFamily: body ? BODY_FONT : FONT,
+      fontWeight: body ? '600' : 'normal',
       fontSize: size,
       fill: color,
       letterSpacing: spacing,
       align,
       wordWrap: wrap > 0,
       wordWrapWidth: wrap || 100,
-      lineHeight: Math.round(size * 1.3),
+      lineHeight: Math.round(size * (body ? 1.32 : 1.3)),
       ...(stroke ? { stroke } : {}),
     },
     resolution: res(),
@@ -71,14 +79,15 @@ export function paperPanel(w, h, { fill = CARD, edge = CARD_EDGE, r = 8, shadow 
 }
 
 /** A small blueprint swatch (for line-art samples on paper: tools, intro cards). */
-export function blueChip(w, h) {
+export function blueChip(w, h, t = drawTheme()) {
+  // a swatch of the current world's sheet (the menu's blueprint blue outside a level)
   const g = new Graphics();
-  g.roundRect(-w / 2, -h / 2, w, h, 6).fill({ color: PAPER });
+  g.roundRect(-w / 2, -h / 2, w, h, 6).fill({ color: t?.paper ?? PAPER });
   const step = Math.max(8, Math.round(h / 5));
   for (let x = -w / 2 + step; x < w / 2; x += step) g.moveTo(x, -h / 2 + 2).lineTo(x, h / 2 - 2);
   for (let y = -h / 2 + step; y < h / 2; y += step) g.moveTo(-w / 2 + 2, y).lineTo(w / 2 - 2, y);
-  g.stroke({ width: 1, color: GRID_MINOR, alpha: 0.6 });
-  g.roundRect(-w / 2, -h / 2, w, h, 6).stroke({ width: 1.5, color: PAPER_DEEP });
+  g.stroke({ width: 1, color: t?.gridMinor ?? GRID_MINOR, alpha: 0.6 });
+  g.roundRect(-w / 2, -h / 2, w, h, 6).stroke({ width: 1.5, color: t?.paperDeep ?? PAPER_DEEP });
   return g;
 }
 

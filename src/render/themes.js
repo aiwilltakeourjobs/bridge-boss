@@ -1,23 +1,36 @@
 // One tint per world (style B): the sheet's paper, its grid, the scenery line colour, the
 // highlight (sun, plotter pen, confetti), the ground hatching, and which extras appear.
-// Stress colours (white -> amber -> red) are the same everywhere, so every paper here stays
-// a dark blue for them to read against.
+// Tester round 2: the tints were all in the blue family, so play read as "mostly blue". Now
+// each world is its own sheet: blueprint Creek, terracotta Canyon, teal River, sepia
+// Badlands, slate Summit. Every paper stays dark, so white ink and the stress colours
+// (white -> lime -> amber -> red, thicker as they load) read on all of them.
 import { mix } from './draw.js';
 
 export const THEMES = [
-  // Creek: teal-gold dawn, a rising sun, reeds at the water
+  // Creek: a blueprint at dawn, a rising sun, reeds at the water
   { key: 'creek', paper: 0x11566f, scenery: 0xbfeee4, accent: 0xffd27a, hatch: 0x9fd6cf, water: 0x1d6a8a, sky: 'dawn', reeds: true },
-  // Canyon: terracotta dusk, a low sun, rust hatching, dry grass
-  { key: 'canyon', paper: 0x3a3b6c, scenery: 0xffd2bc, accent: 0xff9a6a, hatch: 0xd9774a, water: 0x2f4d7a, sky: 'dusk', reeds: true, mesas: true },
-  // River: bright cyan currents
-  { key: 'river', paper: 0x0b5fa3, scenery: 0xbff3ff, accent: 0x7fe9ff, hatch: 0x9fc9ec, water: 0x1a74ad, sky: 'day', reeds: true, currents: true },
-  // Badlands: ochre haze and dust
-  { key: 'badlands', paper: 0x4a4560, scenery: 0xf5ddb0, accent: 0xe8b04a, hatch: 0xd2a35a, water: 0x3f5577, sky: 'haze', dust: true, mesas: true },
-  // Summit: cold white, snow dashes, peaks
-  { key: 'summit', paper: 0x33648f, scenery: 0xffffff, accent: 0xe8f6ff, hatch: 0xc9dcef, water: 0x356a97, sky: 'cold', snow: true, peaks: true },
+  // Canyon: a terracotta sheet at dusk, a low sun, rust hatching, dry grass
+  { key: 'canyon', paper: 0x5a3326, scenery: 0xffd9c2, accent: 0xffb36b, hatch: 0xe39a6e, water: 0x3c5873, sky: 'dusk', reeds: true, mesas: true },
+  // River: a teal sheet with bright currents
+  { key: 'river', paper: 0x0c5a5c, scenery: 0xc4f7ef, accent: 0x7ff0e0, hatch: 0x93d6cc, water: 0x12797b, sky: 'day', reeds: true, currents: true },
+  // Badlands: a sepia sheet, ochre haze and dust
+  { key: 'badlands', paper: 0x4d402e, scenery: 0xf3dfb5, accent: 0xe8b04a, hatch: 0xcfa76a, water: 0x4a5a6c, sky: 'haze', dust: true, mesas: true },
+  // Summit: a cold slate sheet, snow dashes, peaks
+  { key: 'summit', paper: 0x2f4f6e, scenery: 0xffffff, accent: 0xe8f6ff, hatch: 0xc9dcef, water: 0x3b6a92, sky: 'cold', snow: true, peaks: true },
 ];
 
+/** A world's theme with its derived shades (grid lines a notch brighter than before). */
+export function themeOf(place) {
+  const t = THEMES[place ?? 0] || THEMES[0];
+  return {
+    ...t,
+    gridMinor: mix(t.paper, 0xffffff, 0.18),
+    gridMajor: mix(t.paper, 0xffffff, 0.3),
+    buildGrid: mix(t.paper, 0xffffff, 0.4),
+    paperDeep: mix(t.paper, 0x000000, 0.45),
+  };
+}
+
 export function themeFor(level) {
-  const t = THEMES[level?.place ?? 0] || THEMES[0];
-  return { ...t, gridMinor: mix(t.paper, 0xffffff, 0.13), gridMajor: mix(t.paper, 0xffffff, 0.24), paperDeep: mix(t.paper, 0x000000, 0.45) };
+  return themeOf(level?.place ?? 0);
 }

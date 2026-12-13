@@ -25,7 +25,7 @@ export function tipText(tip) {
 
 /** The text of a sticky note: one size everywhere, wrapped to the screen. */
 function noteText(msg) {
-  return text(msg, font(Math.round(20 * layout.ui), 14), UI_INK, { wrap: Math.min(layout.W - 60, 1100), spacing: 1 });
+  return text(msg, font(Math.round(20 * layout.ui), 14), UI_INK, { wrap: Math.min(layout.W - 60, 1100), body: true });
 }
 
 /** Height of the sticky note a message needs (the Game keeps that much room for the tip). */

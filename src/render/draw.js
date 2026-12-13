@@ -20,12 +20,25 @@ export function mix(c1, c2, t) {
   return (r << 16) | (g << 8) | b;
 }
 
-/** Member colour for a stress ratio (0 = no load, 1 = about to break): ink -> amber -> red. */
+// The world's tint for the pieces drawn in its deep shade (deck cores, joints, vehicles) and
+// for the build grid. Set by the Game; null is the menu's blueprint blue.
+let theme = null;
+export function setDrawTheme(t) { theme = t || null; }
+export function drawTheme() { return theme; }
+const deep = () => theme?.paperDeep ?? PAPER_DEEP;
+
+// tester round 2: pale yellow on ice-blue barely read, so the ramp starts at a saturated lime
+const LIME = 0xc4f03c;
+/** Member colour for a stress ratio (0 = no load, 1 = about to break): ink -> lime -> amber -> red. */
 export function stressColor(base, s) {
   if (s <= 0.08) return base;
-  if (s < 0.55) return mix(base, AMBER, (s - 0.08) / 0.47);
-  return mix(AMBER, RED, (s - 0.55) / 0.45);
+  if (s < 0.3) return mix(base, LIME, (s - 0.08) / 0.22);
+  if (s < 0.62) return mix(LIME, AMBER, (s - 0.3) / 0.32);
+  return mix(AMBER, RED, (s - 0.62) / 0.38);
 }
+
+/** Loaded members draw thicker: x1 at rest, up to x1.6 near breaking. */
+const thick = (s) => 1 + 0.6 * Math.max(0, Math.min(1, (s - 0.3) / 0.7));
 
 // ------------------------------------------------------------ the sheet
 
@@ -66,7 +79,7 @@ export function drawGrid(g, level, show) {
   const a = level.area;
   for (let x = a.x0; x <= a.x1; x++) g.moveTo(X(x), Y(a.y0)).lineTo(X(x), Y(a.y1));
   for (let y = a.y0; y <= a.y1; y++) g.moveTo(X(a.x0), Y(y)).lineTo(X(a.x1), Y(y));
-  g.stroke({ width: 1.5, color: GRID_MAJOR, alpha: 0.7 });
+  g.stroke({ width: 1.5, color: theme?.buildGrid ?? GRID_MAJOR, alpha: 0.7 });
   const c = M_(0.07);
   for (let x = a.x0; x <= a.x1; x++) for (let y = a.y0; y <= a.y1; y++) {
     g.moveTo(X(x) - c, Y(y)).lineTo(X(x) + c, Y(y)).moveTo(X(x), Y(y) - c).lineTo(X(x), Y(y) + c);
@@ -224,6 +237,7 @@ export function drawMember(g, mat, x1, y1, x2, y2, s = 0, opts = {}) {
     return;
   }
   const c = stressColor(M.blue, s);
+  const k = thick(s);
   // glow: a soft wide stroke under a member that works hard
   if (s > 0.3 && opts.glow !== false) {
     g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: M_(M.road ? 0.62 : 0.4), color: c, alpha: alpha * (0.1 + 0.3 * Math.min(1, s)), cap: 'round' });
@@ -232,7 +246,7 @@ export function drawMember(g, mat, x1, y1, x2, y2, s = 0, opts = {}) {
     // a deck in section: two edges, a filled core, end ticks; steel deck adds cross-hatching
     const hw = M_(mat === 'deck' ? 0.15 : 0.12);
     g.poly([ax + nx * hw, ay + ny * hw, bx + nx * hw, by + ny * hw, bx - nx * hw, by - ny * hw, ax - nx * hw, ay - ny * hw], true)
-      .fill({ color: PAPER_DEEP, alpha: alpha * 0.95 });
+      .fill({ color: deep(), alpha: alpha * 0.95 });
     g.moveTo(ax + nx * hw, ay + ny * hw).lineTo(bx + nx * hw, by + ny * hw)
       .moveTo(ax - nx * hw, ay - ny * hw).lineTo(bx - nx * hw, by - ny * hw);
     if (mat === 'deck') {
@@ -242,7 +256,7 @@ export function drawMember(g, mat, x1, y1, x2, y2, s = 0, opts = {}) {
         g.moveTo(ax + dx * t - nx * hw, ay + dy * t - ny * hw).lineTo(ax + dx * t + ux * hw * 1.4 + nx * hw, ay + dy * t + uy * hw * 1.4 + ny * hw);
       }
     }
-    g.stroke({ width: M_(0.05), color: c, alpha, cap: 'butt' });
+    g.stroke({ width: M_(0.05) * k, color: c, alpha, cap: 'butt' });
     // the drivable surface: a dashed centre line, like a road marking (tester round 1: which
     // members are road wasn't clear)
     dashed(g, ax + ux * M_(0.12), ay + uy * M_(0.12), bx, by, M_(0.2), M_(0.16));
@@ -257,11 +271,11 @@ export function drawMember(g, mat, x1, y1, x2, y2, s = 0, opts = {}) {
       const t = i / n, side = i % 2 ? 1 : -1;
       g.lineTo(ax + dx * t + nx * amp * side, ay + dy * t + ny * amp * side);
     }
-    g.lineTo(bx, by).stroke({ width: M_(0.05), color: c, alpha, join: 'round' });
+    g.lineTo(bx, by).stroke({ width: M_(0.05) * k, color: c, alpha, join: 'round' });
     return;
   }
   if (M.rope) {
-    const w = M_(mat === 'cable' ? 0.06 : 0.045);
+    const w = M_(mat === 'cable' ? 0.06 : 0.045) * k;
     if (opts.slack > 0.02) {
       // a slack rope sags (a parabola is close enough to a catenary here)
       const depth = opts.slack * PPM * 0.6;
@@ -286,11 +300,11 @@ export function drawMember(g, mat, x1, y1, x2, y2, s = 0, opts = {}) {
       .fill({ color: c, alpha: alpha * 0.28 });
     g.moveTo(ax + nx * hw, ay + ny * hw).lineTo(bx + nx * hw, by + ny * hw)
       .moveTo(ax - nx * hw, ay - ny * hw).lineTo(bx - nx * hw, by - ny * hw)
-      .stroke({ width: M_(0.04), color: c, alpha });
+      .stroke({ width: M_(0.04) * k, color: c, alpha });
     return;
   }
   // timber beam: one firm line
-  g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: M_(0.09), color: c, alpha, cap: 'round' });
+  g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: M_(0.09) * k, color: c, alpha, cap: 'round' });
 }
 
 /** A joint: a hollow pin. Anchors: a red pin with a centre mark. */
@@ -302,7 +316,7 @@ export function drawJoint(g, x, y, anchor, r = 0.13) {
     g.moveTo(px - c, py).lineTo(px + c, py).moveTo(px, py - c).lineTo(px, py + c).stroke({ width: M_(0.03), color: INK });
     return;
   }
-  g.circle(px, py, M_(r)).fill({ color: PAPER_DEEP }).stroke({ width: M_(0.04), color: INK });
+  g.circle(px, py, M_(r)).fill({ color: deep() }).stroke({ width: M_(0.04), color: INK });
 }
 
 /** A balloon tied to (x, y). bob: a small sway. */
@@ -310,7 +324,7 @@ export function drawBalloon(g, x, y, bob = 0) {
   const px = X(x), py = Y(y);
   const bx = px + bob * 6, by = py - PPM * 1.5;
   g.moveTo(px, py).bezierCurveTo(px, py - PPM * 0.5, bx, by + PPM * 0.8, bx, by + PPM * 0.43).stroke({ width: M_(0.03), color: INK, alpha: 0.85 });
-  g.ellipse(bx, by, PPM * 0.36, PPM * 0.43).fill({ color: PAPER_DEEP, alpha: 0.9 }).stroke({ width: M_(0.05), color: 0xffa3b8 });
+  g.ellipse(bx, by, PPM * 0.36, PPM * 0.43).fill({ color: deep(), alpha: 0.9 }).stroke({ width: M_(0.05), color: 0xffa3b8 });
   g.moveTo(bx - PPM * 0.2, by - PPM * 0.05).arc(bx, by, PPM * 0.2, Math.PI, Math.PI * 1.45).stroke({ width: M_(0.03), color: 0xffa3b8, alpha: 0.8 });
 }
 
@@ -333,7 +347,7 @@ export function drawVehicle(g, W, veh, angle) {
   const top = v.roof + 0.15;
   const accent = ACCENT[v.key] || CYAN;
   const body = bodyShape(v.key, half, top).map(([a, b]) => P(a, b)).flat();
-  g.poly(body, true).fill({ color: PAPER_DEEP, alpha: 0.92 }).stroke({ width: M_(0.05), color: INK, join: 'round' });
+  g.poly(body, true).fill({ color: deep(), alpha: 0.92 }).stroke({ width: M_(0.05), color: INK, join: 'round' });
   for (const win of windows(v.key, half, top)) g.poly(win.map(([a, b]) => P(a, b)).flat(), true).stroke({ width: M_(0.03), color: INK, alpha: 0.75, join: 'round' });
   // an accent stripe along the body
   const [s0x, s0y] = P(-half + 0.1, top * 0.32), [s1x, s1y] = P(half - 0.1, top * 0.32);
@@ -341,7 +355,7 @@ export function drawVehicle(g, W, veh, angle) {
   // wheels: rim, hub, spokes (trig is fine here: drawing never feeds back into the sim)
   for (const [wx, wy] of [[rx, ry], [fx, fy]]) {
     const cx = X(wx), cy = Y(wy), r = v.wheel * PPM;
-    g.circle(cx, cy, r).fill({ color: PAPER_DEEP }).stroke({ width: M_(0.05), color: INK });
+    g.circle(cx, cy, r).fill({ color: deep() }).stroke({ width: M_(0.05), color: INK });
     g.circle(cx, cy, r * 0.32).stroke({ width: M_(0.03), color: INK });
     for (let i = 0; i < 3; i++) {
       const a = angle + (i * Math.PI * 2) / 3;
