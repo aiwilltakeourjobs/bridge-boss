@@ -10,7 +10,7 @@ import { drawMember, drawJoint, drawDimension, setDrawTheme } from '../render/dr
 import { text, button, iconButton, soundButton, vstack, fitWidth, pressable } from '../ui.js';
 import { star, icon } from '../icons.js';
 import { getSave, maxOpenLevel, totalStars, MAX_STARS, starsFor } from '../save.js';
-import { TITLE, INK, INK_DIM, CYAN, AMBER, GRID_MINOR, GRID_MAJOR, PAPER, PPM, PENCIL } from '../config.js';
+import { TITLE_LINES, RED, INK, INK_DIM, CYAN, AMBER, GRID_MINOR, GRID_MAJOR, PAPER, PPM, PENCIL } from '../config.js';
 import { drawDesk, drawProps, drawTape, drawShadow, sheetOutline } from '../render/desk.js';
 
 /** The wooden desk behind the menu screens (screen space, full size). */
@@ -79,8 +79,17 @@ export class MenuScene {
 
     const w = Math.min(560, W - 64);
     const next = Math.min(maxOpenLevel(), LEVELS.length);
-    const title = text(TITLE.toUpperCase(), font(92, 34), INK, { spacing: Math.round(font(92, 34) * 0.12) });
-    fitWidth(title, Math.min(sw - 90, sw * 0.8)); // never edge to edge (tester round 2)
+    // the title on two lines: THIS BRIDGE in ink, WILL COLLAPSE in stress red
+    const ts = portrait ? font(84, 34) : font(66, 30); // two lines: smaller in landscape, so the worlds still fit
+    const t1 = text(TITLE_LINES[0].toUpperCase(), ts, INK, { spacing: Math.round(ts * 0.12) });
+    const t2 = text(TITLE_LINES[1].toUpperCase(), ts, RED, { spacing: Math.round(ts * 0.12) });
+    const titleW = Math.min(sw - 90, sw * 0.8); // never edge to edge (tester round 2)
+    const tk = Math.min(1, titleW / Math.max(t1.width, t2.width));
+    t1.scale.set(tk); t2.scale.set(tk);
+    const title = new Container();
+    t1.y = -t1.height * 0.55; t2.y = t2.height * 0.55;
+    title.addChild(t1, t2);
+    title.w = Math.max(t1.width, t2.width); title.h = t1.height * 2.1;
     const sub = text('BUILD IT CHEAP. WATCH IT HOLD.', font(24, 14), CYAN, { spacing: 4 });
     fitWidth(sub, sw * 0.8);
     const starLine = new Container();
@@ -94,7 +103,8 @@ export class MenuScene {
     const play = button(`Play level ${level}`, () => go('Game', { level }), { w: w * 0.8, kind: 'primary', iconName: 'go', size: 30 });
     const levels = button('Levels', () => go('Levels'), { w: w * 0.8, iconName: 'grid' });
     const stack = vstack([title, sub, 10, starLine, play, levels], { gap: 18 });
-    stack.position.set(W / 2, portrait ? sy + sh * 0.4 : H * 0.42);
+    // the two-line title keeps clear of the sheet's top edge
+    stack.position.set(W / 2, Math.max(portrait ? sy + sh * 0.4 : H * 0.42, sy + 28 + stack.h / 2));
     this.root.addChild(stack);
 
     // the five worlds, previewed under the buttons (tester round 3): each a little sheet in

@@ -1,4 +1,4 @@
-// The engine choice is part of the brief: Bridge Boss runs on PixiJS with our own physics,
+// The engine choice is part of the brief: This Bridge Will Collapse runs on PixiJS with our own physics,
 // never Phaser, Matter.js or Planck (so it doesn't look or feel like our other games).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

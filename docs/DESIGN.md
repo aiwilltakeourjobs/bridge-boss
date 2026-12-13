@@ -1,4 +1,6 @@
-# Bridge Boss (working title): design
+# This Bridge Will Collapse: design
+
+(Working title: Bridge Boss. The repo, the save key `bridge-boss.save` and `GAME_ID` keep that slug, so saves carry over.)
 
 A physics bridge-building puzzle for CrazyGames, built to be played with one thumb on a phone in portrait as well as with a mouse. You build a bridge from planks and ropes on a budget, press **Go**, and vehicles drive across. If the bridge holds, you get stars for how little you spent. If it fails, you watch it snap, replay it in slow motion, fix it and try again.
 
@@ -186,7 +188,7 @@ The whole game is an engineering drawing on blueprint paper. That fits a bridge 
 
 ## 11. Open questions (defaults taken)
 
-1. **Final name?** Default: keep "Bridge Boss" as the working title. Suggest "Budget Bridge" or "Plank & Rope" if the user wants one that is free.
+1. **Final name?** Decided 2026-12-13: **This Bridge Will Collapse**.
 2. **Can you test over budget?** Default: yes, but the level doesn't count. It's more fun than refusing to build.
 3. **Should hints cost stars?** Default: no. A hint only shows weak spots and one member at a time, and you still have to build it.
 4. **Daily challenge, unlockable vehicles?** Default: not in v1. Revisit after Basic Launch metrics.

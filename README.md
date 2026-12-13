@@ -1,4 +1,4 @@
-# Bridge Boss (working title)
+# This Bridge Will Collapse
 
 A physics bridge-building puzzle for [CrazyGames](https://www.crazygames.com), drawn as a blueprint and built on PixiJS: build a bridge from planks and ropes on a budget, press **Go**, and watch the vehicles cross (or the bridge snap). Plays with touch in portrait and landscape, and with mouse and keyboard.
 
@@ -9,7 +9,7 @@ A physics bridge-building puzzle for [CrazyGames](https://www.crazygames.com), d
 npm install
 npm run dev          # http://127.0.0.1:8080 (CrazyGames SDK in 'local' mode, demo ads); add ?muteAudio=true
 npm test             # physics determinism, build rules, every level's reference solution, saves
-npm run build        # dist/ + release/bridge-boss-<version>.zip, with the CrazyGames upload checks
+npm run build        # dist/ + release/this-bridge-will-collapse-<version>.zip, with the CrazyGames upload checks
 node tools/levels.mjs        # level table: reference cost, star marks, budget, test time
 node tools/gen-sounds.mjs    # rebuild every sound and the music loop (needs ffmpeg)
 ```
