@@ -755,6 +755,8 @@ export class GameScene {
     saveBridge(this.n, this.model.text());
     // marks from the last test or hint describe the old bridge: they go (tester round 2)
     this.broken.clear();
+    this.firstBroken = null;
+    this.needSupport = [];
     this.weak = [];
     this.over = [];
     this.refreshPreview();
@@ -899,11 +901,41 @@ export class GameScene {
     return this.roadRule ? roadGapOf(this.model.members, a, b) : null;
   }
 
+  /**
+   * After a failed test: which member broke first, and the road joints at its ends (or at
+   * any broken plank's ends) that nothing but road held up: the likely cause.
+   */
+  markCause() {
+    const W = this.W, m = this.model;
+    const fb = W.firstBreak;
+    let best = null, bd = Infinity;
+    if (fb) for (const mem of m.members) {
+      const id = memberId(mem);
+      if (!this.broken.has(id)) continue;
+      const d = Math.hypot((mem.x1 + mem.x2) / 2 - fb.x, (mem.y1 + mem.y2) / 2 - fb.y);
+      if (d < bd) { bd = d; best = id; }
+    }
+    this.firstBroken = best;
+    const held = new Set(), anchors = new Set(this.level.anchors.map(([x, y]) => `${x},${y}`));
+    for (const mem of m.members) if (!MATERIALS[mem.m]?.road) for (const k of [`${mem.x1},${mem.y1}`, `${mem.x2},${mem.y2}`]) held.add(k);
+    for (const [x, y] of m.balloons) held.add(`${x},${y}`);
+    const need = new Map();
+    for (const mem of m.members) {
+      if (!this.broken.has(memberId(mem)) || !MATERIALS[mem.m]?.road) continue;
+      for (const [x, y] of [[mem.x1, mem.y1], [mem.x2, mem.y2]]) {
+        const k = `${x},${y}`;
+        if (!held.has(k) && !anchors.has(k)) need.set(k, [x, y]);
+      }
+    }
+    this.needSupport = [...need.values()];
+  }
+
   // Hud API: back to building (the bridge is unchanged)
   stop() {
     if (this.mode !== 'test') return;
     if (this.W?.result === 'fail' || this.W?.firstBreak) {
       this.broken = new Set(this.W.members.filter((m) => m.broken && !m.half).map((m) => m.id));
+      this.markCause();
     }
     this.mode = 'build';
     this.W = null;
@@ -945,7 +977,7 @@ export class GameScene {
     this.edgePan(dt);
     this.introPan(dt);
     if (this.mode === 'test') { this.followVehicle(dt); this.celebrateCam(dt); this.drawTest(); }
-    else if (this.dirty || this.particles.list.length || this.level.n === 1) this.drawBuild();
+    else if (this.dirty || this.particles.list.length || this.level.n === 1 || this.needSupport?.length) this.drawBuild();
     this.drawScenery(dt);
     this.gFx.clear();
     this.particles.draw(this.gFx);
@@ -1249,9 +1281,11 @@ export class GameScene {
       const age = this.drawIns.get(id);
       drawMember(g, mem.m, mem.x1, mem.y1, mem.x2, mem.y2, s, { glow: false, progress: age == null ? 1 : Math.max(0, age) / 0.15 });
       if (this.broken.has(id)) {
-        // broke in the last test: a red cross at the middle
-        const cx = X((mem.x1 + mem.x2) / 2), cy = Y((mem.y1 + mem.y2) / 2), r = PPM * 0.22;
-        g.moveTo(cx - r, cy - r).lineTo(cx + r, cy + r).moveTo(cx - r, cy + r).lineTo(cx + r, cy - r).stroke({ width: 6, color: RED, cap: 'round' });
+        // broke in the last test: a red cross at the middle; the first to go, bigger and ringed
+        const first = id === this.firstBroken;
+        const cx = X((mem.x1 + mem.x2) / 2), cy = Y((mem.y1 + mem.y2) / 2), r = PPM * (first ? 0.26 : 0.16);
+        g.moveTo(cx - r, cy - r).lineTo(cx + r, cy + r).moveTo(cx - r, cy + r).lineTo(cx + r, cy - r).stroke({ width: first ? 7 : 4, color: RED, cap: 'round', alpha: first ? 1 : 0.7 });
+        if (first) g.circle(cx, cy, PPM * 0.45).stroke({ width: 4, color: RED });
       }
     }
     // loose ends: a joint with only one member holds nothing up (tester round 1: make
@@ -1265,6 +1299,12 @@ export class GameScene {
       }
     }
     for (const [x, y] of m.balloons) drawBalloon(g, x, y, 0);
+    // the cause, not the symptom (tester round 3): a road joint nothing held up pulses amber
+    for (const [x, y] of this.needSupport || []) {
+      const k = (this.t * 1.1) % 1;
+      g.circle(X(x), Y(y), PPM * (0.25 + 0.35 * k)).stroke({ width: 5, color: AMBER, alpha: 1 - k });
+      g.circle(X(x), Y(y), PPM * 0.22).stroke({ width: 3, color: AMBER });
+    }
     this.drawMarks();
     // the level-1 hand: a pulsing ring on the left anchor until the first plank is down
     if (this.level.n === 1 && !m.members.length) {
