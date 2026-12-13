@@ -4,11 +4,12 @@ import { Container, Graphics } from 'pixi.js';
 import cg from '@cg';
 import { layout, font } from '../layout.js';
 import { app, go, openOverlay } from '../app.js';
-import { LEVELS } from '../levels/levels.js';
+import { LEVELS, PLACES } from '../levels/levels.js';
+import { worldSwatch } from './Overlay.js';
 import { drawMember, drawJoint, drawDimension, setDrawTheme } from '../render/draw.js';
-import { text, button, iconButton, soundButton, vstack, fitWidth } from '../ui.js';
-import { star } from '../icons.js';
-import { getSave, maxOpenLevel, totalStars, MAX_STARS } from '../save.js';
+import { text, button, iconButton, soundButton, vstack, fitWidth, pressable } from '../ui.js';
+import { star, icon } from '../icons.js';
+import { getSave, maxOpenLevel, totalStars, MAX_STARS, starsFor } from '../save.js';
 import { TITLE, INK, INK_DIM, CYAN, AMBER, GRID_MINOR, GRID_MAJOR, PAPER, PPM, PENCIL } from '../config.js';
 import { drawDesk, drawProps, drawTape, drawShadow, sheetOutline } from '../render/desk.js';
 
@@ -96,11 +97,52 @@ export class MenuScene {
     stack.position.set(W / 2, portrait ? sy + sh * 0.4 : H * 0.42);
     this.root.addChild(stack);
 
-    // a Warren truss with its span dimension, under the buttons (never through them)
+    // the five worlds, previewed under the buttons (tester round 3): each a little sheet in
+    // its own tint, with its stars, or a lock until its first level opens. A tap opens the
+    // level list at that world.
     const step = bg.step;
     const bottom = stack.y + stack.h / 2;
+    const room = sy + sh - 22 - (bottom + 22);
+    const tw = Math.min(150, (sw - 40 - 4 * 12) / 5), th = Math.min(tw * 0.62, room - font(16, 11) - 14);
+    if (th >= 46) {
+      const row = new Container();
+      const open = next;
+      PLACES.forEach((name, p) => {
+        const list = LEVELS.filter((L) => L.place === p);
+        const locked = list[0].n > open;
+        const got = list.reduce((a, L) => a + starsFor(L.n), 0);
+        const c = new Container();
+        const sw0 = worldSwatch(p, tw, th);
+        sw0.alpha = locked ? 0.45 : 1;
+        c.addChild(sw0);
+        if (locked) {
+          const lk = icon('lock', th * 0.38, INK);
+          c.addChild(lk);
+        }
+        const lbl = text(name.toUpperCase(), font(16, 11), INK, { spacing: 2 });
+        fitWidth(lbl, tw);
+        lbl.position.set(0, th / 2 + 12);
+        c.addChild(lbl);
+        if (!locked) {
+          const sc = new Container();
+          const s0 = star(font(14, 10), got > 0, PENCIL);
+          const st0 = text(`${got}/${list.length * 3}`, font(14, 10), INK_DIM, { anchor: [0, 0.5] });
+          s0.position.set(-st0.width / 2 - 6, 0);
+          st0.position.set(-st0.width / 2 + 4, 1);
+          sc.addChild(s0, st0);
+          sc.position.set(0, th / 2 + 12 + font(16, 11));
+          c.addChild(sc);
+        }
+        c.position.set((p - 2) * (tw + 12), 0);
+        pressable(c, tw, th + 30, () => go('Levels', { world: p }));
+        if (locked) c.setEnabled(false), (c.alpha = 1);
+        row.addChild(c);
+      });
+      row.position.set(W / 2, bottom + 22 + th / 2 + Math.max(0, (room - th - 34) / 2));
+      this.root.addChild(row);
+    }
     const ty = Math.max(sy + sh * 0.8, bottom + step * 1.6);
-    if (ty + step * 0.8 < sy + sh - 24) {
+    if (th < 46 && ty + step * 0.8 < sy + sh - 24) {
       const tg = new Graphics();
       const n = Math.max(2, Math.floor((sw - 60) / (step * 2)));
       const x0 = (W - n * step * 2) / 2;

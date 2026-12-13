@@ -16,7 +16,8 @@ import { UI_INK, UI_DIM, PENCIL, CARD, CARD_EDGE, CARD_MARGIN, MANILA, MANILA_DA
 // style A: the levels are index cards on the desk under a manila header
 
 export class LevelsScene {
-  constructor() {
+  constructor(data) {
+    this.world = data?.world; // opened from a world on the menu: scroll to it
     cg.gameplayStop();
     this.root = new Container();
     app.layers.scene.addChild(this.root);
@@ -93,6 +94,7 @@ export class LevelsScene {
       band.alpha = list[0].n > open ? 0.6 : 1;
       this.list.addChild(ln, band, head);
       y += 44;
+      if (p === this.world) this.worldY = y - 60;
       // each world's row sits on a strip of its own sheet: its tint and scenery (tester round 2)
       const rowsH = Math.ceil(list.length / perRow) * cell;
       const strip = worldSwatch(p, rowW + 24, rowsH + 16);
@@ -133,7 +135,7 @@ export class LevelsScene {
     stt.position.set(hx, 8 + B / 2 + 2);
     this.root.addChild(home, title, st, stt);
 
-    if (this.scrollY == null) this.scrollY = current ? current.y - H / 2 : 0;
+    if (this.scrollY == null) this.scrollY = this.worldY != null ? this.worldY - B - 16 : current ? current.y - H / 2 : 0;
     this.setScroll(this.scrollY);
   }
 
