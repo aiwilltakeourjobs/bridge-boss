@@ -1,15 +1,17 @@
-// Level select: 40 sheets in five places of eight, with stars. Levels open in order.
+// Level select: 40 cards in five places of eight, with stars. Levels open in order.
 // Drag or wheel to scroll; a tap opens a level.
 import { Container, Graphics, Rectangle } from 'pixi.js';
 import cg from '@cg';
 import { layout, tap, font } from '../layout.js';
 import { app, go } from '../app.js';
 import { LEVELS, PLACES } from '../levels/levels.js';
-import { text, iconButton, pressable, chamferPts } from '../ui.js';
+import { text, iconButton, pressable } from '../ui.js';
 import { icon, star } from '../icons.js';
 import { starsFor, maxOpenLevel, totalStars, MAX_STARS, getSave } from '../save.js';
-import { sheetBackground } from './Menu.js';
-import { INK, INK_DIM, CYAN, AMBER, PAPER, PAPER_DEEP } from '../config.js';
+import { deskBackground } from './Menu.js';
+import { UI_INK, UI_DIM, PENCIL, CARD, CARD_EDGE, CARD_MARGIN, MANILA, MANILA_DARK, SHADOW } from '../config.js';
+
+// style A: the levels are index cards on the desk under a manila header
 
 export class LevelsScene {
   constructor() {
@@ -59,7 +61,7 @@ export class LevelsScene {
   build() {
     for (const c of this.root.removeChildren()) c.destroy({ children: true });
     const { W, H } = layout;
-    this.root.addChild(sheetBackground(false));
+    this.root.addChild(deskBackground(9));
     const B = layout.btn;
     this.list = new Container();
     this.root.addChild(this.list);
@@ -75,11 +77,14 @@ export class LevelsScene {
       const list = LEVELS.filter((l) => l.place === p);
       if (!list.length) continue;
       const rowW = perRow * cell;
-      const head = text(`${String(p + 1).padStart(2, '0')}  ${PLACES[p].toUpperCase()}`, font(24, 15), CYAN, { anchor: [0, 0.5], spacing: 4 });
-      head.position.set((W - rowW) / 2 + 5, y + 14);
+      // a manila divider tab for each place
+      const head = text(`${String(p + 1).padStart(2, '0')}  ${PLACES[p].toUpperCase()}`, font(24, 15), UI_INK, { anchor: [0, 0.5], spacing: 4 });
+      head.position.set((W - rowW) / 2 + 22, y + 14);
       const ln = new Graphics();
-      ln.moveTo(head.x + head.width + 16, y + 14).lineTo((W + rowW) / 2 - 5, y + 14).stroke({ width: 1.5, color: CYAN, alpha: 0.5 });
-      this.list.addChild(head, ln);
+      ln.roundRect((W - rowW) / 2 + 2, y + 14 - head.height / 2 - 8 + 3, head.width + 40, head.height + 16, 6).fill({ color: SHADOW, alpha: 0.2 });
+      ln.roundRect((W - rowW) / 2, y + 14 - head.height / 2 - 8, head.width + 40, head.height + 16, 6).fill({ color: MANILA }).stroke({ width: 1.5, color: MANILA_DARK });
+      ln.moveTo(head.x + head.width + 34, y + 14).lineTo((W + rowW) / 2 - 5, y + 14).stroke({ width: 2, color: UI_INK, alpha: 0.35 });
+      this.list.addChild(ln, head);
       y += 44;
       list.forEach((L, i) => {
         const cx = (W - rowW) / 2 + cell * ((i % perRow) + 0.5);
@@ -93,8 +98,9 @@ export class LevelsScene {
 
     // the header bar on top of the list
     const head = new Graphics();
-    head.rect(0, 0, W, B + 16).fill({ color: PAPER_DEEP, alpha: 0.96 });
-    head.moveTo(0, B + 15).lineTo(W, B + 15).stroke({ width: 2.5, color: INK, alpha: 0.9 });
+    head.rect(0, B + 14, W, 8).fill({ color: SHADOW, alpha: 0.18 });
+    head.rect(0, 0, W, B + 16).fill({ color: MANILA });
+    head.moveTo(0, B + 15).lineTo(W, B + 15).stroke({ width: 3, color: MANILA_DARK });
     head.eventMode = 'static';
     head.hitArea = new Rectangle(0, 0, W, B + 16);
     head.on('pointerdown', (e) => e.stopPropagation());
@@ -102,10 +108,10 @@ export class LevelsScene {
     const home = iconButton('home', () => go('Menu'));
     home.position.set(8 + B / 2, 8 + B / 2);
     // LEVELS   * 6 / 120, centred as one row
-    const title = text('LEVELS', font(30, 18), INK, { anchor: [0, 0.5], spacing: 6 });
+    const title = text('LEVELS', font(30, 18), UI_INK, { anchor: [0, 0.5], spacing: 6 });
     const ss = font(26, 15);
-    const st = star(ss, true, AMBER);
-    const stt = text(`${totalStars()} / ${MAX_STARS}`, font(24, 15), INK, { anchor: [0, 0.5], spacing: 2 });
+    const st = star(ss, true, PENCIL);
+    const stt = text(`${totalStars()} / ${MAX_STARS}`, font(24, 15), UI_INK, { anchor: [0, 0.5], spacing: 2 });
     const gap = ss * 1.2;
     const total = title.width + gap + ss + 8 + stt.width;
     let hx = W / 2 - total / 2;
@@ -122,24 +128,27 @@ export class LevelsScene {
     const c = new Container();
     c.position.set(x, y);
     const g = new Graphics();
-    const pts = chamferPts(s, s, s * 0.16);
+    // an index card, a touch turned; the current one is pencil yellow
+    c.rotation = ((n * 7) % 5 - 2) * 0.008;
+    g.roundRect(-s / 2 + 2, -s / 2 + 5, s, s, 6).fill({ color: SHADOW, alpha: locked ? 0.12 : 0.22 });
     if (locked) {
-      g.poly(pts, true).fill({ color: PAPER_DEEP, alpha: 0.5 }).stroke({ width: 1.5, color: INK_DIM, alpha: 0.6 });
+      g.roundRect(-s / 2, -s / 2, s, s, 6).fill({ color: 0xe2d6ba }).stroke({ width: 1.5, color: CARD_EDGE });
       c.addChild(g);
-      const l = icon('lock', s * 0.36, INK_DIM);
+      const l = icon('lock', s * 0.36, UI_DIM);
       l.position.set(0, -2);
       l.alpha = 0.8;
       c.addChild(l);
       this.list.addChild(c);
       return c;
     }
-    g.poly(pts, true).fill({ color: current ? CYAN : PAPER_DEEP, alpha: current ? 0.18 : 0.85 }).stroke({ width: current ? 3.5 : 2, color: current ? CYAN : INK });
+    g.roundRect(-s / 2, -s / 2, s, s, 6).fill({ color: current ? PENCIL : CARD }).stroke({ width: current ? 2.5 : 1.5, color: current ? 0xb7820f : CARD_EDGE });
+    g.moveTo(-s / 2 + 6, -s / 2 + s * 0.2).lineTo(s / 2 - 6, -s / 2 + s * 0.2).stroke({ width: 1.5, color: CARD_MARGIN, alpha: current ? 0.4 : 0.7 });
     c.addChild(g);
-    const num = text(String(n).padStart(2, '0'), font(Math.round(s * 0.34), 16), current ? CYAN : INK, { spacing: 2 });
+    const num = text(String(n).padStart(2, '0'), font(Math.round(s * 0.34), 16), UI_INK, { spacing: 2 });
     num.position.set(0, -s * 0.1);
     c.addChild(num);
     for (let i = 0; i < 3; i++) {
-      const sg = star(s * 0.2, i < stars, AMBER);
+      const sg = star(s * 0.2, i < stars, i < stars ? (current ? 0xffffff : PENCIL) : UI_DIM);
       sg.position.set((i - 1) * s * 0.24, s * 0.27);
       c.addChild(sg);
     }

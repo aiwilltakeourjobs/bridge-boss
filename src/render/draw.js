@@ -29,18 +29,24 @@ export function stressColor(base, s) {
 
 // ------------------------------------------------------------ the sheet
 
-/** Paper grid over the whole view: 1 m minor lines, 5 m major lines. b: bounds in metres. */
-export function drawSheet(g, b) {
+/**
+ * The blueprint sheet (style A): paper over the rectangle b (metres) with a 1 m / 5 m grid
+ * and a printed double border just inside the edge. The caller clips to the worn outline.
+ */
+export function drawSheet(g, b, paper = PAPER) {
   g.clear();
-  const x0 = Math.floor(b.x0 - 40), x1 = Math.ceil(b.x1 + 40);
-  const y0 = Math.floor(b.y0 - 30), y1 = Math.ceil(b.y1 + 30);
-  g.rect(X(x0), Y(y1), X(x1 - x0), PPM * (y1 - y0)).fill({ color: PAPER });
-  for (let x = x0; x <= x1; x++) if (x % 5) g.moveTo(X(x), Y(y0)).lineTo(X(x), Y(y1));
-  for (let y = y0; y <= y1; y++) if (y % 5) g.moveTo(X(x0), Y(y)).lineTo(X(x1), Y(y));
+  const x0 = b.x0, x1 = b.x1, y0 = b.y0, y1 = b.y1;
+  g.rect(X(x0) - 20, Y(y1) - 20, X(x1 - x0) + 40, PPM * (y1 - y0) + 40).fill({ color: paper });
+  for (let x = Math.ceil(x0); x <= x1; x++) if (x % 5) g.moveTo(X(x), Y(y0)).lineTo(X(x), Y(y1));
+  for (let y = Math.ceil(y0); y <= y1; y++) if (y % 5) g.moveTo(X(x0), Y(y)).lineTo(X(x1), Y(y));
   g.stroke({ width: 1.2, color: GRID_MINOR, alpha: 0.45 });
   for (let x = Math.ceil(x0 / 5) * 5; x <= x1; x += 5) g.moveTo(X(x), Y(y0)).lineTo(X(x), Y(y1));
   for (let y = Math.ceil(y0 / 5) * 5; y <= y1; y += 5) g.moveTo(X(x0), Y(y)).lineTo(X(x1), Y(y));
   g.stroke({ width: 2, color: GRID_MAJOR, alpha: 0.45 });
+  // the printed border of the drawing
+  const m = 0.18;
+  g.rect(X(x0 + m), Y(y1 - m), X(x1 - x0 - 2 * m), PPM * (y1 - y0 - 2 * m)).stroke({ width: 3, color: INK, alpha: 0.55 });
+  g.rect(X(x0 + m + 0.1), Y(y1 - m - 0.1), X(x1 - x0 - 2 * m - 0.2), PPM * (y1 - y0 - 2 * m - 0.2)).stroke({ width: 1.2, color: INK, alpha: 0.3 });
 }
 
 /** The build area (build mode only): brighter grid, snap crosses, a dashed border. */

@@ -5,6 +5,7 @@ const timers = new Set();
 
 export const ease = {
   linear: (t) => t,
+  in: (t) => t * t * t,
   out: (t) => 1 - (1 - t) * (1 - t),
   inOut: (t) => (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t)),
   back: (t) => {

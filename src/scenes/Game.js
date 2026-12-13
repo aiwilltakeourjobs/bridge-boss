@@ -7,7 +7,8 @@
 // never loses it.
 import { Container, Graphics } from 'pixi.js';
 import cg from '@cg';
-import { PPM, INK, INK_DIM, CYAN, RED, AMBER, PAPER_DEEP } from '../config.js';
+import { PPM, INK, INK_DIM, CYAN, RED, AMBER, PAPER_DEEP, PAPER } from '../config.js';
+import { drawDesk, drawProps, drawTape, drawShadow, sheetOutline } from '../render/desk.js';
 import { layout, font } from '../layout.js';
 import { app, openOverlay } from '../app.js';
 import { LEVELS } from '../levels/levels.js';
@@ -51,9 +52,21 @@ export class GameScene {
 
     this.root = new Container();
     app.layers.scene.addChild(this.root);
+    // style A: the world is a blueprint sheet taped to a wooden desk. The desk is screen
+    // space; the sheet (shadow, paper, tape) moves with the camera, and everything drawn on
+    // it is clipped to its worn outline, so vehicles drive in from and off its edges.
+    this.deskG = new Graphics();
+    this.propsG = new Graphics();
+    this.root.addChild(this.deskG, this.propsG);
     this.world = new Container();
     this.root.addChild(this.world);
-    const add = () => this.world.addChild(new Graphics());
+    this.shadowG = new Graphics();
+    this.paper = new Container();
+    this.paperMask = new Graphics();
+    this.tapeG = new Graphics();
+    this.world.addChild(this.shadowG, this.paper, this.paperMask, this.tapeG);
+    this.paper.mask = this.paperMask;
+    const add = () => this.paper.addChild(new Graphics());
     this.gSheet = add();
     this.gGrid = add();
     this.gTerrain = add();
@@ -64,7 +77,7 @@ export class GameScene {
     this.gFx = add();
     this.gDrag = add();
     this.marks = new Container(); // labels of hint / Improve marks (world space, counter-scaled)
-    this.world.addChild(this.marks);
+    this.paper.addChild(this.marks);
     // screen-space labels (they keep their size whatever the zoom)
     this.labels = new Container();
     this.root.addChild(this.labels);
@@ -77,6 +90,7 @@ export class GameScene {
     this.redrawStatic();
     this.applyCamera();
     this.drawConvoy();
+    this.drawDesk();
     this.refreshPreview();
     this.setupInput();
 
@@ -121,6 +135,50 @@ export class GameScene {
       y1: a.y1 + (tight ? 0.3 : 0.5),
     };
     this.panBounds = { x0: Math.min(this.bounds.x0, wide.x0), x1: Math.max(this.bounds.x1, wide.x1), y0: Math.min(this.bounds.y0, L.water - 0.7), y1: this.bounds.y1 };
+    // the paper: a little beyond everything the camera can show, down past the cut ground
+    const pb = this.panBounds;
+    this.sheet = { x0: pb.x0 - 0.25, x1: pb.x1 + 0.25, y0: L.water - 7.5, y1: pb.y1 + 0.3 };
+    this.frameZ = 0;
+  }
+
+  /** The sheet's worn outline in world px. */
+  sheetPts() {
+    const S = this.sheet;
+    return sheetOutline(X(S.x0), Y(S.y1), X(S.x1), Y(S.y0), { wear: PPM * 0.05, step: PPM * 0.9, seed: this.n });
+  }
+
+  /** Shadow and tape: sized in screen px, so redrawn when the zoom changes. */
+  drawFrame(z) {
+    this.frameZ = z;
+    const pts = this.sheetPts();
+    this.shadowG.clear();
+    drawShadow(this.shadowG, pts, 7 / z, 5 / z);
+    this.paperMask.clear().poly(pts, true).fill({ color: 0xffffff });
+    const S = this.sheet, t = this.tapeG;
+    t.clear();
+    const tw = 120 / z, th = 36 / z, ins = 22 / z;
+    drawTape(t, X(S.x0) + ins, Y(S.y1) + ins, tw, th, -0.75, 1);
+    drawTape(t, X(S.x1) - ins, Y(S.y1) + ins, tw, th, 0.75, 2);
+    drawTape(t, X(S.x0) + ins, Y(S.y0) - ins, tw, th, 0.75, 3);
+    drawTape(t, X(S.x1) - ins, Y(S.y0) - ins, tw, th, -0.75, 4);
+    if (layout.portrait) {
+      // the corners are off a phone's screen: two more strips along the visible top edge
+      const b = this.bounds;
+      drawTape(t, X(b.x0 + 0.9), Y(S.y1), tw * 0.8, th, 0.08, 5);
+      drawTape(t, X(b.x1 - 0.9), Y(S.y1), tw * 0.8, th, -0.1, 6);
+    }
+  }
+
+  /** The desk (screen space), with props in the free strip above the sheet on a phone. */
+  drawDesk() {
+    this.deskG.clear();
+    drawDesk(this.deskG, 0, 0, layout.W, layout.H, { seed: 11, board: Math.round(layout.H / 5) });
+    this.propsG.clear();
+    const room = this.topSpace || 0;
+    if (layout.portrait && room > 120) {
+      const free = room - (this.convoyH || 0) - 30;
+      if (free > 80) drawProps(this.propsG, 20, layout.view.y + 10, layout.W - 40, free, this.n);
+    }
   }
 
   fitZoom() {
@@ -151,6 +209,7 @@ export class GameScene {
     this.camY += this.topSpace / 2;
     // labels of marks keep their screen size
     for (const c of this.marks.children) c.scale.set(1 / z);
+    if (Math.abs(z - this.frameZ) > 1e-6) this.drawFrame(z);
     this.world.position.set(this.camX, this.camY);
     this.dirty = true;
   }
@@ -160,6 +219,7 @@ export class GameScene {
     this.applyCamera();
     this.redrawStatic();
     this.drawConvoy();
+    this.drawDesk();
     this.hud?.build();
   }
 
@@ -169,6 +229,7 @@ export class GameScene {
    */
   drawConvoy() {
     for (const c of this.convoy.removeChildren()) c.destroy({ children: true });
+    this.convoyH = 0;
     const room = this.topSpace || 0;
     this.convoy.visible = this.mode === 'build';
     if (!layout.portrait || room < 200) return;
@@ -182,7 +243,7 @@ export class GameScene {
     for (const k of this.level.vehicles) counts[k] = (counts[k] || 0) + 1;
     const names = Object.entries(counts).map(([k, n]) => `${n > 1 ? n + ' x ' : ''}${VEHICLES[k].name} ${(VEHICLES[k].mass / 1000).toFixed(1)} T`).join(' + ');
     const t = text(`CROSSING: ${names.toUpperCase()}`, font(20, 13), INK_DIM, { spacing: 2 });
-    const s = Math.min((pw * 0.8) / b.width, (ph - t.height - 40) / b.height, 1.4);
+    const s = Math.min((pw * 0.72) / b.width, (ph - t.height - 56) / b.height, 1.4);
     g.scale.set(s);
     g.position.set(-(b.x + b.width / 2) * s, -(b.y + b.height / 2) * s - t.height / 2);
     // an arrow along the road to show which way they go
@@ -191,8 +252,21 @@ export class GameScene {
     a.moveTo(-ax, ay).lineTo(ax, ay).moveTo(ax - 16, ay - 9).lineTo(ax, ay).lineTo(ax - 16, ay + 9).stroke({ width: 3, color: INK_DIM, alpha: 0.8 });
     t.position.set(0, ay + 12 + t.height / 2);
     fitWidth(t, pw - 20);
-    this.convoy.addChild(g, a, t);
-    this.convoy.position.set(layout.W / 2, layout.view.y + room - ph / 2 - 6);
+    // a scrap of blueprint taped to the desk
+    const scrapH = Math.min(ph, b.height * s + t.height + 70);
+    const scrap = new Graphics();
+    const sp = sheetOutline(-pw / 2, -scrapH / 2, pw / 2, scrapH / 2, { wear: 2.5, step: 50, seed: 9 });
+    drawShadow(scrap, sp, 6, 4);
+    scrap.poly(sp, true).fill({ color: this.theme?.paper ?? PAPER });
+    drawTape(scrap, -pw / 2 + 18, -scrapH / 2 + 14, 90, 28, -0.6, 7);
+    drawTape(scrap, pw / 2 - 18, -scrapH / 2 + 14, 90, 28, 0.6, 8);
+    const inner = new Container();
+    inner.addChild(g, a, t);
+    inner.y = -((-b.height * s / 2 - t.height / 2) + (t.y + t.height / 2)) / 2; // centre the content on the scrap
+    this.convoy.addChild(scrap, inner);
+    this.convoy.rotation = 0.012;
+    this.convoyH = scrapH;
+    this.convoy.position.set(layout.W / 2, layout.view.y + room - scrapH / 2 - 14);
   }
 
   /** Metres under a point in game px. */
@@ -212,7 +286,7 @@ export class GameScene {
   }
 
   redrawStatic() {
-    drawSheet(this.gSheet, this.bounds);
+    drawSheet(this.gSheet, this.sheet);
     drawGrid(this.gGrid, this.level, this.mode === 'build');
     drawTerrain(this.gTerrain, this.level);
     this.dirty = true;

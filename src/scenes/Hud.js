@@ -1,17 +1,20 @@
 // Hud: the top bar (pause, the level's title block, the budget ruler, sound) and the bottom
-// toolbar (materials, Erase, Undo, Redo, Hint, Go / Edit, Fast). Built from `layout`, rebuilt
-// on resize. Talks to the Game through its "Hud API" methods.
+// toolbar (materials, Erase, Undo, Redo, Clear, Hint, Go / Edit, Fast). Built from `layout`,
+// rebuilt on resize. Talks to the Game through its "Hud API" methods.
+// Style A: the top bar is a manila title block with a printed ruler for the budget; the
+// toolbar is a wooden pencil tray holding paper tabs; tips and toasts are sticky notes.
 import { Container, Graphics, Rectangle } from 'pixi.js';
 import { layout, tap, font } from '../layout.js';
 import { app, openOverlay } from '../app.js';
 import { LEVELS, PLACES } from '../levels/levels.js';
 import { MATERIALS, BALLOON } from '../sim/materials.js';
 import { drawMember } from '../render/draw.js';
-import { text, iconButton, soundButton, button, pressable, chamferPts, fitWidth, panel } from '../ui.js';
+import { text, iconButton, soundButton, button, pressable, fitWidth, note, blueChip } from '../ui.js';
 import { icon, star } from '../icons.js';
 import { tween, killTweensOf, ease } from '../tween.js';
 import { getSave, seen, markSeen } from '../save.js';
-import { PAPER_DEEP, INK, INK_DIM, CYAN, AMBER, RED, PAPER } from '../config.js';
+import { MANILA, MANILA_DARK, TRAY, CARD, CARD_EDGE, UI_INK, UI_DIM, PENCIL, ORANGE, REDPEN, SHADOW, DESK_DARK, NOTE } from '../config.js';
+const INK = UI_INK, INK_DIM = UI_DIM;
 
 export class Hud {
   constructor(game) {
@@ -38,10 +41,20 @@ export class Hud {
     const R = this.root;
 
     // ---------------- top bar: a strip of the sheet's title block
+    // a manila title block across the top, with a soft shadow on the sheet below it
     const top = new Graphics();
-    top.rect(0, 0, W, layout.top).fill({ color: PAPER_DEEP, alpha: 0.94 });
-    top.moveTo(0, layout.top - 1).lineTo(W, layout.top - 1).stroke({ width: 2.5, color: INK, alpha: 0.9 });
-    top.moveTo(0, layout.top - 7).lineTo(W, layout.top - 7).stroke({ width: 1, color: INK, alpha: 0.35 });
+    const T = layout.top;
+    top.rect(0, T - 2, W, 10).fill({ color: SHADOW, alpha: 0.18 });
+    top.rect(0, T - 2, W, 4).fill({ color: SHADOW, alpha: 0.18 });
+    top.rect(0, 0, W, T).fill({ color: MANILA });
+    // fibres in the card stock, then the printed block rules
+    for (let i = 0; i < 18; i++) {
+      const y = ((i * 37) % T) + 3, x = (i * 211) % W;
+      top.moveTo(x, y).lineTo(x + 60 + (i % 5) * 30, y + 1);
+    }
+    top.stroke({ width: 1, color: MANILA_DARK, alpha: 0.35 });
+    top.moveTo(0, T - 1).lineTo(W, T - 1).stroke({ width: 3, color: MANILA_DARK });
+    top.moveTo(0, T - 8).lineTo(W, T - 8).stroke({ width: 1, color: UI_INK, alpha: 0.35 });
     top.eventMode = 'static';
     top.hitArea = new Rectangle(0, 0, W, layout.top);
     top.on('pointerdown', (e) => e.stopPropagation());
@@ -71,13 +84,20 @@ export class Hud {
     this.meter = this.makeMeter(mx, my, mw, Math.round(14 * u));
     R.addChild(this.meter);
 
-    // ---------------- bottom toolbar
+    // ---------------- bottom toolbar: a wooden pencil tray
     const bh = layout.bottom;
     const by = H - bh;
     const bar = new Graphics();
-    bar.rect(0, by, W, bh).fill({ color: PAPER_DEEP, alpha: 0.95 });
-    bar.moveTo(0, by + 1).lineTo(W, by + 1).stroke({ width: 2.5, color: INK, alpha: 0.9 });
-    bar.moveTo(0, by + 7).lineTo(W, by + 7).stroke({ width: 1, color: INK, alpha: 0.35 });
+    bar.rect(0, by - 10, W, 10).fill({ color: SHADOW, alpha: 0.16 });
+    bar.rect(0, by, W, bh).fill({ color: TRAY });
+    for (let i = 0; i < 6; i++) {
+      const y = by + 10 + ((i * 29) % Math.max(20, bh - 20));
+      bar.moveTo(0, y);
+      for (let x = 0; x <= W; x += 40) bar.lineTo(x, y + Math.sin(x * 0.01 + i) * 3);
+    }
+    bar.stroke({ width: 1.5, color: DESK_DARK, alpha: 0.35 });
+    bar.rect(0, by, W, 6).fill({ color: 0x8a5a33 });
+    bar.moveTo(0, by + 6).lineTo(W, by + 6).stroke({ width: 2, color: SHADOW, alpha: 0.4 });
     bar.eventMode = 'static';
     bar.hitArea = new Rectangle(0, by, W, bh);
     bar.on('pointerdown', (e) => e.stopPropagation());
@@ -116,7 +136,7 @@ export class Hud {
     const fastW = Math.max(tap(170 * u), 150);
     this.fastBtn = button('Fast', () => { g.fast = !g.fast; this.refresh(); }, { w: fastW, h: cellH - 12, iconName: 'fast' });
     this.fastBtn.position.set(W - 12 - fastW / 2, yb);
-    this.runLabel = text('', font(Math.round(20 * u), 13), INK_DIM, { spacing: 3 });
+    this.runLabel = text('', font(Math.round(20 * u), 13), CARD, { spacing: 3 });
     this.runLabel.position.set(portrait ? W / 2 : (12 + stopW + W - 12 - fastW) / 2, portrait ? by + bh * 0.22 : yb);
     this.testTools.addChild(stop, this.fastBtn, this.runLabel);
 
@@ -148,29 +168,31 @@ export class Hud {
     const sz = Math.round(h * 1.05);
     for (const [v, n] of [[L.stars[0], 3], [L.stars[1], 2]]) {
       for (let i = 0; i < n; i++) {
-        const s = star(sz, true, AMBER);
+        const s = star(sz, true, PENCIL);
         s.position.set(fx(v) - ((n - 1) * sz * 0.8) / 2 + i * sz * 0.8, y + h / 2 + sz * 0.7);
         c.addChild(s);
       }
     }
     c.update = (cost) => {
       g.clear();
-      // the ruler: a slot with tick marks every tenth of the budget
-      g.rect(x, y - h / 2, w, h).fill({ color: PAPER, alpha: 0.8 }).stroke({ width: 1.5, color: INK_DIM });
-      const col = cost <= L.stars[0] ? CYAN : cost <= L.stars[1] ? AMBER : cost <= L.budget ? 0xffa060 : RED;
+      // a printed wooden ruler: the spend is a pencil-yellow band, orange past the 3-star
+      // mark, red-pen past the budget; ticks every twentieth of the budget
+      g.roundRect(x - 6, y - h / 2 - 4 + 3, w + 12, h + 8, 3).fill({ color: SHADOW, alpha: 0.2 });
+      g.roundRect(x - 6, y - h / 2 - 4, w + 12, h + 8, 3).fill({ color: 0xf2dc96 }).stroke({ width: 1.5, color: MANILA_DARK });
+      const col = cost <= L.stars[0] ? PENCIL : cost <= L.budget ? ORANGE : REDPEN;
       const fw = Math.min(w, fx(cost) - x);
-      if (fw > 0) g.rect(x, y - h / 2, fw, h).fill({ color: col, alpha: 0.9 });
-      for (let i = 1; i < 12; i++) {
-        const tx = fx((L.budget * i) / 10);
+      if (fw > 0) g.rect(x, y - h / 2, fw, h).fill({ color: col, alpha: 0.85 });
+      for (let i = 1; i < 23; i++) {
+        const tx = fx((L.budget * i) / 20);
         if (tx >= x + w) break;
-        g.moveTo(tx, y + h / 2).lineTo(tx, y + h / 2 - (i % 5 ? h * 0.35 : h * 0.7));
+        g.moveTo(tx, y - h / 2 - 2).lineTo(tx, y - h / 2 - 2 + (i % 10 === 0 ? h * 0.9 : i % 2 ? h * 0.35 : h * 0.6));
       }
-      g.stroke({ width: 1.2, color: PAPER_DEEP, alpha: 0.7 });
-      for (const v of [L.stars[0], L.stars[1]]) g.moveTo(fx(v), y - h / 2 - 3).lineTo(fx(v), y + h / 2 + 3);
-      g.stroke({ width: 2.5, color: INK });
-      g.moveTo(fx(L.budget), y - h / 2 - 6).lineTo(fx(L.budget), y + h / 2 + 6).stroke({ width: 4, color: RED });
+      g.stroke({ width: 1.2, color: UI_INK, alpha: 0.75 });
+      for (const v of [L.stars[0], L.stars[1]]) g.moveTo(fx(v), y - h / 2 - 4).lineTo(fx(v), y + h / 2 + 4);
+      g.stroke({ width: 2.5, color: UI_INK });
+      g.moveTo(fx(L.budget), y - h / 2 - 7).lineTo(fx(L.budget), y + h / 2 + 7).stroke({ width: 4, color: REDPEN });
       label.text = cost > L.budget ? `$${cost}  OVER BUDGET` : `SPENT $${cost}`;
-      label.style.fill = cost > L.budget ? RED : INK;
+      label.style.fill = cost > L.budget ? REDPEN : UI_INK;
     };
     return c;
   }
@@ -186,16 +208,19 @@ export class Hud {
     const name = key === 'erase' ? 'Erase' : key === 'balloon' ? 'Balloon' : M.name;
     const price = key === 'erase' ? '' : key === 'balloon' ? `$${BALLOON.cost}` : `$${M.cost}/m`;
     let sample;
+    // a paper tab; the sample sits on a small blueprint swatch, drawn exactly as on the sheet
+    const short = layout.short;
+    const chip = blueChip(w * 0.78, h * (short ? 0.42 : 0.36));
+    chip.position.set(0, -h * (short ? 0.16 : 0.17));
+    c.addChild(chip);
     if (key === 'erase' || key === 'balloon') {
-      sample = icon(key, h * 0.34, key === 'balloon' ? 0xffa3b8 : INK);
+      sample = icon(key, h * 0.26, key === 'balloon' ? 0xffa3b8 : 0xeaf3ff);
     } else {
-      // a short member drawn exactly as on the sheet, scaled into the cell
       sample = new Graphics();
       drawMember(sample, key, -0.8, 0, 0.8, 0, 0, { glow: false });
-      sample.scale.set(Math.min((w * 0.7) / 102, (h * 0.3) / 30));
+      sample.scale.set(Math.min((w * 0.6) / 102, (h * 0.26) / 30));
     }
     // a short (sideways phone) cell drops the price line; the drag tag shows the price anyway
-    const short = layout.short;
     sample.position.set(0, -h * (short ? 0.16 : 0.17));
     const t1 = text(name.toUpperCase(), font(Math.round(15 * u), 11.5), INK, { spacing: 1 });
     t1.position.set(0, h * (short ? 0.27 : 0.14));
@@ -206,10 +231,14 @@ export class Hud {
     c.addChild(sample, t1, t2);
     pressable(c, w, h, () => this.g.setTool(key));
     c.sync = () => {
+      // the chosen tab is pulled up out of the tray, with a pencil-yellow top edge
       const on = this.g.tool === key;
       bg.clear();
-      bg.poly(chamferPts(w, h, 10), true).fill({ color: on ? CYAN : PAPER, alpha: on ? 0.16 : 0.5 }).stroke({ width: on ? 3 : 1.5, color: on ? CYAN : INK_DIM });
-      t1.style.fill = on ? CYAN : INK;
+      bg.roundRect(-w / 2 + 2, -h / 2 + 6, w, h, 6).fill({ color: SHADOW, alpha: on ? 0.3 : 0.2 });
+      bg.roundRect(-w / 2, -h / 2, w, h, 6).fill({ color: on ? 0xffe9a8 : CARD }).stroke({ width: on ? 2.5 : 1.5, color: on ? 0xb7820f : CARD_EDGE });
+      if (on) bg.roundRect(-w / 2, -h / 2, w, 10, 4).fill({ color: PENCIL });
+      c.y = y - (on ? 7 : 0);
+      t1.style.fill = on ? UI_INK : UI_DIM;
     };
     this.buildTools.addChild(c);
     this.cells.push(c);
@@ -220,7 +249,8 @@ export class Hud {
     const c = new Container();
     c.position.set(x, y);
     const bg = new Graphics();
-    bg.poly(chamferPts(w, h, 10), true).fill({ color: PAPER, alpha: 0.5 }).stroke({ width: 1.5, color: INK_DIM });
+    bg.roundRect(-w / 2 + 2, -h / 2 + 5, w, h, 6).fill({ color: SHADOW, alpha: 0.2 });
+    bg.roundRect(-w / 2, -h / 2, w, h, 6).fill({ color: CARD }).stroke({ width: 1.5, color: CARD_EDGE });
     const ic = icon(iconName, h * 0.36, INK);
     ic.position.set(0, -h * 0.12);
     const t = text(label.toUpperCase(), font(Math.round(14 * u), 11.5), INK, { spacing: 1 });
@@ -282,19 +312,22 @@ export class Hud {
   }
 
   /** A strip under the top bar with a message: the level tip (amber) or a toast (ink). */
-  strip(c, msg, fill, ink) {
+  /** A sticky note under the top bar with a message: the level tip (yellow) or a toast (cream). */
+  strip(c, msg, fill) {
     for (const ch of c.removeChildren()) ch.destroy();
     const { W } = layout;
-    const t = text(msg, font(Math.round(20 * layout.ui), 14), ink, { wrap: Math.min(W - 60, 900), spacing: 1 });
-    c.addChild(panel(t.width + 36, t.height + 20, { fill, alpha: 0.96, stroke: ink === PAPER_DEEP ? fill : INK, c: 10, inner: false }), t);
-    c.position.set(W / 2, layout.top + 18 + (t.height + 20) / 2);
+    const t = text(msg, font(Math.round(20 * layout.ui), 14), UI_INK, { wrap: Math.min(W - 60, 900), spacing: 1 });
+    const n = note(t.width + 40, t.height + 26, { fill });
+    t.rotation = n.rotation;
+    c.addChild(n, t);
+    c.position.set(W / 2, layout.top + 18 + (t.height + 26) / 2);
   }
 
   showTip() {
     const tip = this.level.tip;
     if (!tip || this.g.model.members.length) return;
     const prefix = layout.touch ? 'Tap' : 'Click';
-    this.strip(this.tipC, tip.replace(/^(Tap|Click)/, prefix).replace(/[‘’]/g, "'"), AMBER, PAPER_DEEP);
+    this.strip(this.tipC, tip.replace(/^(Tap|Click)/, prefix).replace(/[‘’]/g, "'"), NOTE);
     this.tipC.alpha = 1;
   }
 
@@ -307,7 +340,7 @@ export class Hud {
     if (!c) return;
     killTweensOf(c);
     this.tipC.alpha = 0;
-    this.strip(c, msg, PAPER_DEEP, INK);
+    this.strip(c, msg, CARD);
     c.alpha = 1;
     tween(c, { alpha: 0 }, { delay: ms, duration: 400 });
   }

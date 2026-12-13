@@ -21,7 +21,7 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #082a52;
+  background: #9b6332;
   overscroll-behavior: none;
 }
 /* The game area stays clear of notches and the home bar (viewport-fit=cover in index.html). */
