@@ -11,17 +11,50 @@ import { Container, Graphics } from 'pixi.js';
 import cg from '@cg';
 import { layout, tap, font } from '../layout.js';
 import { app, go, closeOverlay, setPaused } from '../app.js';
-import { LEVELS } from '../levels/levels.js';
+import { LEVELS, PLACES } from '../levels/levels.js';
+import { PPM } from '../config.js';
 import { MATERIALS, BALLOON } from '../sim/materials.js';
 import { VEHICLES } from '../sim/vehicles.js';
-import { drawMember } from '../render/draw.js';
+import { drawMember, drawJoint, drawVehicle, setDrawTheme } from '../render/draw.js';
+import { themeOf, THEMES } from '../render/themes.js';
 import { text, button, blocker, card, vstack, starsRow, settingsRows, stamp, popIn, rule, fitWidth, blueChip } from '../ui.js';
-import { icon } from '../icons.js';
+import { icon, star } from '../icons.js';
 import { tween, ease } from '../tween.js';
-import { getSave, persist, recordWin, bestFor } from '../save.js';
+import { getSave, persist, recordWin, bestFor, starsFor, seen, markSeen } from '../save.js';
 import { sfx, haptic } from '../sound.js';
 // cards are paper: graphite text, blue-pen figures, orange / red-pen warnings, a green stamp
 import { FIRST_AD_LEVEL, AD_EVERY, FREE_HINTS_UNTIL, UI_INK as INK, UI_DIM as INK_DIM, BLUE_PEN as CYAN, ORANGE as AMBER, REDPEN as RED, GREEN_INK, TITLE } from '../config.js';
+
+/** A strip of a world's sheet: its tint, grid, and a line of its scenery (world card, level select). */
+export function worldSwatch(place, w, h) {
+  const t = themeOf(place);
+  const c = new Container();
+  c.addChild(blueChip(w, h, t));
+  const g = new Graphics();
+  const base = h * 0.18;
+  // ground: two banks and the water between
+  g.moveTo(-w / 2 + 6, base).lineTo(-w * 0.18, base).lineTo(-w * 0.18, h / 2 - 6).moveTo(w * 0.18, h / 2 - 6).lineTo(w * 0.18, base).lineTo(w / 2 - 6, base);
+  g.stroke({ width: 2.5, color: 0xeaf3ff, alpha: 0.9 });
+  for (let x = -w * 0.18 + 4; x < w * 0.18 - 4; x += 14) g.moveTo(x, h * 0.36).lineTo(x + 7, h * 0.36 - 2);
+  g.stroke({ width: 2, color: t.scenery, alpha: 0.6 });
+  // the sky: a sun, then the world's own shapes
+  g.circle(w * 0.3, -h * 0.18, h * 0.13).stroke({ width: 2, color: t.accent, alpha: 0.8 });
+  if (t.mesas) g.moveTo(-w * 0.45, base).lineTo(-w * 0.38, -h * 0.12).lineTo(-w * 0.26, -h * 0.12).lineTo(-w * 0.21, base).stroke({ width: 2, color: t.scenery, alpha: 0.55 });
+  if (t.peaks) g.moveTo(-w * 0.46, base).lineTo(-w * 0.34, -h * 0.3).lineTo(-w * 0.25, -h * 0.05).lineTo(-w * 0.2, base).stroke({ width: 2, color: t.scenery, alpha: 0.6 });
+  if (t.reeds) for (let i = 0; i < 4; i++) g.moveTo(w * 0.24 + i * 6, base).lineTo(w * 0.24 + i * 6 + (i % 2 ? 3 : -3), base - h * 0.13);
+  if (t.reeds) g.stroke({ width: 1.5, color: t.scenery, alpha: 0.6 });
+  if (t.snow || t.dust) for (let i = 0; i < 9; i++) g.circle(-w * 0.1 + ((i * 53) % Math.round(w * 0.5)), -h * 0.32 + ((i * 29) % Math.round(h * 0.4)), 1.6).fill({ color: t.scenery, alpha: 0.6 });
+  // and a bridge across in white ink
+  g.moveTo(-w * 0.18, base).lineTo(w * 0.18, base).stroke({ width: 3, color: 0xeaf3ff });
+  for (let i = 0; i < 4; i++) {
+    const x0 = -w * 0.18 + (i * w * 0.36) / 4, x1 = x0 + (w * 0.36) / 4;
+    g.moveTo(x0, base).lineTo((x0 + x1) / 2, base - h * 0.16).lineTo(x1, base);
+  }
+  g.stroke({ width: 1.8, color: 0xbfe6ff });
+  c.addChild(g);
+  c.w = w; c.h = h;
+  return c;
+}
 
 let lastAdLevel = null; // the level after which the last midgame ad showed (this session)
 
@@ -81,11 +114,11 @@ export class Overlay {
   w() { return Math.min(600, layout.W - 48); }
 
   onKey(e) {
-    if (e.code === 'Escape' && (this.kind === 'pause' || this.kind === 'intro' || this.kind === 'settings')) this.close();
+    if (e.code === 'Escape' && (this.kind === 'pause' || this.kind === 'intro' || this.kind === 'settings' || this.kind === 'help')) this.close();
   }
 
   body(str, w, color = INK_DIM) {
-    return text(str, font(21, 14), color, { wrap: w, spacing: 1 });
+    return text(str, font(21, 14), color, { wrap: w, body: true });
   }
 
   // ---------------------------------------------------------------- result
@@ -129,7 +162,7 @@ export class Overlay {
         ...(bestFor(this.n) && bestFor(this.n) < r.cost ? [['YOUR BEST', `$${bestFor(this.n)}`]] : []),
       ], iw));
       if (r.snapped) rows.push(this.body('Something snapped on the way: 1 star at most. Make it hold.', iw, RED));
-      else if (r.stars < 3) rows.push(this.body('Try a cheaper bridge for 3 stars.', iw));
+      else if (r.stars < 3) rows.push(this.body(`$${r.cost - L.stars[0]} over 3 stars. Try a cheaper bridge.`, iw, AMBER));
       const last = this.n >= LEVELS.length;
       rows.push(button(last ? 'All levels' : 'Next level', () => this.next(), { w: iw, kind: 'primary', iconName: 'next' }));
       rows.push([
@@ -193,8 +226,100 @@ export class Overlay {
       const status = await cg.midgameAd({ onPause: () => setPaused(true), onResume: () => setPaused(false) });
       if (status === 'finished' || status === 'error') lastAdLevel = n;
     }
-    if (n >= LEVELS.length) this.goTo('Levels');
-    else this.goTo('Game', { level: n + 1 });
+    if (n >= LEVELS.length) return this.goTo('Levels');
+    // the last sheet of a world: its signed-off page first, once (tester round 2)
+    const L = this.level, nextL = LEVELS[n];
+    if (nextL.place !== L.place && !seen(`world:${L.place}`)) {
+      markSeen(`world:${L.place}`);
+      this.busy = false;
+      this.kind = 'world';
+      this.data = { level: n, place: L.place };
+      return this.build();
+    }
+    this.goTo('Game', { level: n + 1 });
+  }
+
+  // ---------------------------------------------------------------- world signed off
+
+  /** A world's last sheet is done: a SIGNED OFF stamp, its stars, and the next world's sheet. */
+  world() {
+    const w = this.w(), iw = w - 40;
+    const p = this.data.place;
+    const list = LEVELS.filter((l) => l.place === p);
+    const got = list.reduce((a, l) => a + starsFor(l.n), 0);
+    const rows = [];
+    rows.push(text(`${String(p + 1).padStart(2, '0')}  ${PLACES[p].toUpperCase()}`, font(34, 20), INK, { spacing: 5 }));
+    rows.push((this.stampC = stamp('SIGNED OFF', GREEN_INK, font(46, 24))));
+    const size = tap(44, 26);
+    const st = starsRow(1, 1, size, 0);
+    const line = new Container();
+    const tt = text(`${got} / ${list.length * 3}`, font(26, 16), INK, { anchor: [0, 0.5], spacing: 2 });
+    st.position.set(-tt.width / 2 - 6, 0);
+    tt.position.set(-tt.width / 2 + size * 0.6, 2);
+    line.addChild(st, tt);
+    line.w = tt.width + size + 12; line.h = size;
+    rows.push(line);
+    // the next world's sheet, in its own tint, with a scrap of its scenery
+    const q = p + 1;
+    if (PLACES[q]) {
+      rows.push(rule(iw));
+      rows.push(text(`NEXT: ${PLACES[q].toUpperCase()}`, font(20, 13), INK_DIM, { spacing: 4 }));
+      rows.push(worldSwatch(q, Math.min(iw, 420), tap(110, 62)));
+    }
+    const first = LEVELS.find((l) => l.place === q);
+    rows.push(button(first ? `Start ${PLACES[q]}` : 'All levels', () => (first ? this.goTo('Game', { level: first.n }) : this.goTo('Levels')), { w: iw, kind: 'primary', iconName: 'next' }));
+    rows.push(button('Levels', () => this.goTo('Levels'), { w: iw, iconName: 'grid' }));
+    return card(vstack(rows, { gap: 16 }), { minW: w, tag: `Set ${String(p + 1).padStart(2, '0')} / signed off` });
+  }
+
+  // ---------------------------------------------------------------- help
+
+  /** How to play, in three drawn steps (the menu's "?"). */
+  help() {
+    const w = Math.min(620, layout.W - 48), iw = w - 40;
+    const cw = tap(150, 84), ch = Math.round(cw * 0.56);
+    const step = (draw, line1, line2) => {
+      const chip = new Container();
+      chip.addChild(blueChip(cw, ch, null));
+      const g = new Graphics();
+      draw(g);
+      const b = g.getLocalBounds();
+      const s = Math.min((cw * 0.84) / b.width, (ch * 0.78) / b.height);
+      g.scale.set(s);
+      g.position.set(-(b.x + b.width / 2) * s, -(b.y + b.height / 2) * s);
+      chip.addChild(g);
+      chip.w = cw; chip.h = ch;
+      const tw = iw - cw - 20;
+      const t = vstack([text(line1, font(22, 14), INK, { spacing: 2, wrap: tw, align: 'left' }), text(line2, font(18, 12.5), INK_DIM, { wrap: tw, body: true, align: 'left' })], { gap: 4 });
+      for (const ch2 of t.children) { ch2.anchor?.set(0, 0.5); ch2.x = -tw / 2; }
+      t.w = tw;
+      return [chip, t];
+    };
+    const rows = [text('HOW TO PLAY', font(36, 20), INK, { spacing: 4 })];
+    rows.push(step((g) => {
+      drawMember(g, 'road', 0, 0, 2, 0, 0, { glow: false });
+      drawMember(g, 'beam', 0, 0, 1, 1, 0, { glow: false });
+      drawJoint(g, 0, 0, true); drawJoint(g, 2, 0, false); drawJoint(g, 1, 1, false);
+      g.moveTo(1.2 * PPM, -1.2 * PPM).lineTo(1.9 * PPM, -0.5 * PPM).stroke({ width: 6, color: 0x67e0ff, cap: 'round' });
+      g.poly([1.95 * PPM, -0.45 * PPM, 1.6 * PPM, -0.5 * PPM, 1.9 * PPM, -0.8 * PPM], true).fill({ color: 0x67e0ff });
+    }, 'BUILD', layout.touch ? 'Drag from a joint. Pinch to zoom.' : 'Drag from a joint. Right-click erases.'));
+    rows.push(step((g) => {
+      drawMember(g, 'road', -1, 0, 1, 0, 0.2);
+      drawMember(g, 'road', 1, 0, 3, 0, 0.75);
+      drawJoint(g, -1, 0, true); drawJoint(g, 1, 0, false); drawJoint(g, 3, 0, true);
+      const W = { x: [0.2, 2.2], y: [0.4, 0.4] };
+      drawVehicle(g, W, { nodes: [0, 1], spec: VEHICLES.car }, 0);
+    }, 'TEST', 'Press Go. Members glow green, amber, then red as they strain.'));
+    rows.push(step((g) => {
+      for (let i = 0; i < 3; i++) {
+        const sg = star(PPM * 0.9, true, 0xf6b928);
+        sg.position.set(i * PPM, 0);
+        g.addChild(sg);
+      }
+      g.rect(-0.5 * PPM, 0.75 * PPM, 3 * PPM, 0.25 * PPM).fill({ color: 0xf6b928, alpha: 0.8 });
+    }, 'SAVE MONEY', 'It holds: approved. The cheaper it is, the more stars.'));
+    rows.push(button('Got it', () => this.close(), { w: iw, kind: 'primary', iconName: 'check' }));
+    return card(vstack(rows, { gap: 18 }), { minW: w, tag: 'How to play' });
   }
 
   // ---------------------------------------------------------------- pause
@@ -217,7 +342,7 @@ export class Overlay {
     const help = layout.touch
       ? 'Drag from a joint to build. Two fingers: pinch to zoom and drag to move the view.'
       : 'Drag from a joint to build. Right-click removes, right- or middle-drag moves the view, wheel zooms. Keys: 1-7 materials, E erase, Z undo, Y redo, Space go.';
-    const settings = [...settingsRows(col, { onChange: () => g?.hud?.soundBtn?.sync() }), text(help, font(16, 12), INK_DIM, { wrap: col, spacing: 1 })];
+    const settings = [...settingsRows(col, { onChange: () => g?.hud?.soundBtn?.sync() }), text(help, font(16, 12), INK_DIM, { wrap: col, body: true })];
     const title = text('PAUSED', font(40, 22), INK, { spacing: 6 });
     const rows = wide
       ? [title, [vstack(actions, { gap: 14 }), vstack(settings, { gap: 12 })]]
@@ -302,7 +427,7 @@ export class Overlay {
     const w = Math.min(560, layout.W - 48), iw = w - 40;
     const rows = [text('SETTINGS', font(36, 20), INK, { spacing: 5 }), ...settingsRows(iw, { onChange: () => app.scene?.soundBtn?.sync() })];
     rows.push(rule(iw));
-    rows.push(text(`${TITLE.toUpperCase()}: a physics bridge puzzle. Made with PixiJS. Font: Kenney Future Narrow (CC0). Sounds, music and art: made for this game.`, font(16, 12), INK_DIM, { wrap: iw, spacing: 1 }));
+    rows.push(text(`${TITLE}: a physics bridge puzzle. Made with PixiJS. Font: Kenney Future Narrow (CC0). Sounds, music and art: made for this game.`, font(16, 12), INK_DIM, { wrap: iw, body: true }));
     rows.push(button('Close', () => this.close(), { w: iw, kind: 'primary', iconName: 'check' }));
     return card(vstack(rows, { gap: 14 }), { minW: w, tag: 'Settings' });
   }

@@ -79,6 +79,18 @@ export function icon(name, size, color = INK) {
       g.moveTo(0.1 * s, 0.1 * s).lineTo(0, 0.3 * s).stroke(line);
       g.circle(0, 0.65 * s, w * 0.7).fill(fill);
       break;
+    case 'gear': {
+      // eight teeth round a ring, a hole in the middle
+      const pts = [];
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2 + Math.PI / 16;
+        const r = i % 2 ? 0.52 : 0.78;
+        pts.push([Math.cos(a - 0.12) * r, Math.sin(a - 0.12) * r], [Math.cos(a + 0.12) * r, Math.sin(a + 0.12) * r]);
+      }
+      g.poly(P(s, pts), true).fill(fill);
+      g.circle(0, 0, 0.24 * s).cut();
+      break;
+    }
     case 'lock':
       g.rect(-0.55 * s, -0.1 * s, 1.1 * s, 0.85 * s).stroke(line);
       g.arc(0, -0.15 * s, 0.35 * s, Math.PI, Math.PI * 2).stroke(line);

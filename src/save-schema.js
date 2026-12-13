@@ -8,7 +8,7 @@
 //   hints: { [level]: true } blueprint hints unlocked,
 //   seen: { [tipKey]: true } one-time tips and material intros,
 //   next: level to open from the menu,
-//   settings: { sfx, music (0 or 0.5), haptics, fast (tests run at x2) }
+//   settings: { sfx, music (0 or 0.5), haptics, speed (test runs at 1, 2 or 4 x) }
 // }
 export const SAVE_VERSION = 1;
 export const MAX_LEVELS = 60; // room for later levels; arrays are trimmed to this
@@ -22,7 +22,7 @@ export function fresh() {
     hints: {},
     seen: {},
     next: 1,
-    settings: { sfx: true, music: 0.5, haptics: true, fast: false },
+    settings: { sfx: true, music: 0.5, haptics: true, speed: 1 },
   };
 }
 
@@ -48,7 +48,7 @@ export function sanitize(raw) {
   s.settings.sfx = st.sfx !== false;
   s.settings.music = st.music === 0 ? 0 : 0.5;
   s.settings.haptics = st.haptics !== false;
-  s.settings.fast = st.fast === true;
+  s.settings.speed = [1, 2, 4].includes(st.speed) ? st.speed : st.fast === true ? 2 : 1;
   return s;
 }
 

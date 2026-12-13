@@ -9,6 +9,8 @@ import { text, iconButton, pressable } from '../ui.js';
 import { icon, star } from '../icons.js';
 import { starsFor, maxOpenLevel, totalStars, MAX_STARS, getSave } from '../save.js';
 import { deskBackground } from './Menu.js';
+import { setDrawTheme } from '../render/draw.js';
+import { worldSwatch } from './Overlay.js';
 import { UI_INK, UI_DIM, PENCIL, CARD, CARD_EDGE, CARD_MARGIN, MANILA, MANILA_DARK, SHADOW } from '../config.js';
 
 // style A: the levels are index cards on the desk under a manila header
@@ -60,6 +62,7 @@ export class LevelsScene {
 
   build() {
     for (const c of this.root.removeChildren()) c.destroy({ children: true });
+    setDrawTheme(null);
     const { W, H } = layout;
     this.root.addChild(deskBackground(9));
     const B = layout.btn;
@@ -83,9 +86,19 @@ export class LevelsScene {
       const ln = new Graphics();
       ln.roundRect((W - rowW) / 2 + 2, y + 14 - head.height / 2 - 8 + 3, head.width + 40, head.height + 16, 6).fill({ color: SHADOW, alpha: 0.2 });
       ln.roundRect((W - rowW) / 2, y + 14 - head.height / 2 - 8, head.width + 40, head.height + 16, 6).fill({ color: MANILA }).stroke({ width: 1.5, color: MANILA_DARK });
-      ln.moveTo(head.x + head.width + 34, y + 14).lineTo((W + rowW) / 2 - 5, y + 14).stroke({ width: 2, color: UI_INK, alpha: 0.35 });
-      this.list.addChild(ln, head);
+      // beside the tab, a strip of the world's sheet with its scenery (tester round 2)
+      const bx0 = head.x + head.width + 30, bx1 = (W + rowW) / 2 + 12;
+      const band = worldSwatch(p, bx1 - bx0, head.height + 16);
+      band.position.set((bx0 + bx1) / 2, y + 14);
+      band.alpha = list[0].n > open ? 0.6 : 1;
+      this.list.addChild(ln, band, head);
       y += 44;
+      // each world's row sits on a strip of its own sheet: its tint and scenery (tester round 2)
+      const rowsH = Math.ceil(list.length / perRow) * cell;
+      const strip = worldSwatch(p, rowW + 24, rowsH + 16);
+      strip.position.set(W / 2, y + rowsH / 2);
+      strip.alpha = list[0].n > open ? 0.6 : 1;
+      this.list.addChild(strip);
       list.forEach((L, i) => {
         const cx = (W - rowW) / 2 + cell * ((i % perRow) + 0.5);
         const cy = y + cell * (Math.floor(i / perRow) + 0.5);

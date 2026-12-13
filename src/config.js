@@ -4,6 +4,10 @@ export const TITLE = 'Bridge Boss';
 // Kenney Future Narrow (CC0): a squared, technical face for engineering-drawing labels.
 // Arial only fills in a glyph the font lacks.
 export const FONT = ['Drafting', 'Arial', 'sans-serif'];
+// Body copy (cards, tips, toasts): the drafting face has capitals only, and letter-spaced
+// capitals are tiring in paragraphs (tester round 2), so sentences use the system's own
+// sans in sentence case. No font file: whatever the device has.
+export const BODY_FONT = ['Avenir Next', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'Arial', 'sans-serif'];
 
 export const PPM = 64; // world pixels per metre (the camera zoom does the rest)
 export const FIRST_AD_LEVEL = 4; // no midgame ads before this level, and never after a failure
