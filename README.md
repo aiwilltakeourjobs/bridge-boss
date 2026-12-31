@@ -1,5 +1,7 @@
 # This Bridge Will Collapse
 
+**[▶ Play it free in your browser](https://aiwilltakeourjobs.github.io/bridge-boss/)**
+
 A physics bridge-building puzzle for [CrazyGames](https://www.crazygames.com), drawn as a blueprint and built on PixiJS: build a bridge from planks and ropes on a budget, press **Go**, and watch the vehicles cross (or the bridge snap). Plays with touch in portrait and landscape, and with mouse and keyboard.
 
 - Design: [`docs/DESIGN.md`](docs/DESIGN.md)
@@ -36,3 +38,9 @@ See `docs/DESIGN.md` §6. In short: Matter.js constraints are springy for stiff 
 ## CrazyGames
 
 The SDK wrapper, ad rules, build checks and submission checklist come from [`crazygames-template`](https://github.com/aiwilltakeourjobs/crazygames-template); its README has the details.
+
+## Web version
+
+https://aiwilltakeourjobs.github.io/bridge-boss/ is this repo's `main` branch, built with `npm run build:web`: the same game without the CrazyGames SDK, ads or tracking. Progress is saved in the player's own browser.
+
+To update it, merge a pull request to `main`; `.github/workflows/pages.yml` builds and publishes it in a minute or two. To see it first on your own computer: `npm run preview -- --web`.
