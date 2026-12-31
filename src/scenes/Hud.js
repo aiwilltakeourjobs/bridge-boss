@@ -4,6 +4,7 @@
 // Style A: the top bar is a manila title block with a printed ruler for the budget; the
 // toolbar is a wooden pencil tray holding paper tabs; tips and toasts are sticky notes.
 import { Container, Graphics, Rectangle } from 'pixi.js';
+import cg from '@cg';
 import { layout, tap, font } from '../layout.js';
 import { app, openOverlay } from '../app.js';
 import { LEVELS, PLACES } from '../levels/levels.js';
@@ -422,7 +423,7 @@ export class Hud {
     if (app.overlay) return;
     // free levels: after the first card, every press shows one more key member. Later
     // levels: every key member costs an ad (tester round 3: one ad gave the whole answer)
-    if (getSave().hints[this.n] && this.n <= FREE_HINTS_UNTIL) return this.g.showHint();
+    if (getSave().hints[this.n] && (cg.web || this.n <= FREE_HINTS_UNTIL)) return this.g.showHint();
     openOverlay('hint', { level: this.n });
   }
 

@@ -189,7 +189,7 @@ export class Overlay {
       const half = (iw - 16) / 2;
       if (!r.win && g?.lastFirstBreak) pair.push(button('Slow-mo', () => this.close(() => g.go({ replay: true })), { w: half, iconName: 'replay' }));
       pair.push(button('Hint', () => {
-        if (getSave().hints[this.n] && this.n <= FREE_HINTS_UNTIL) return this.close(() => { g?.stop(); g?.showHint(); });
+        if (getSave().hints[this.n] && (cg.web || this.n <= FREE_HINTS_UNTIL)) return this.close(() => { g?.stop(); g?.showHint(); });
         this.kind = 'hint'; this.data = { level: this.n, from: 'result' }; this.build();
       }, { w: half, kind: 'warn', iconName: 'hint' }));
       if (pair.length) rows.push(pair);
@@ -361,7 +361,7 @@ export class Overlay {
 
   hint() {
     const w = this.w(), iw = w - 40;
-    const free = this.n <= FREE_HINTS_UNTIL;
+    const free = cg.web || this.n <= FREE_HINTS_UNTIL; // the web version has no ads to ask for
     const rows = [
       text('HINT', font(36, 20), INK, { spacing: 4 }),
       this.body(free
